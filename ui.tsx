@@ -1,3 +1,13 @@
+import { Sync } from "./Sync";
+import { newCode, sync } from "./sync.mjs";
+import {
+  authorize,
+  loadGoogle,
+  message,
+  verified,
+  deliver,
+  validEmail,
+} from "./gmail.mjs";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import Papa from "papaparse";
@@ -49,6 +59,9 @@ async function qualifyOnline(row, website) {
   return {
     ...row,
     ...out,
+    approval: null,
+    quote: out.quote || null,
+    quoteUrl: out.quoteUrl || null,
     website,
     inputIndustry: row.inputIndustry || industry,
     draft:
@@ -61,6 +74,10 @@ const storage = "leadpilot-demo-1";
 const icons = [Inbox, Target, MailCheck];
 function score(row, source) {
   const d = { ...row };
+  if (d.email) {
+    d.email = d.email.trim();
+    if (!validEmail(d.email)) throw Error("Check the recipient email.");
+  }
   for (const field of fields) {
     d[field] = String(row[field] ?? "").trim();
     if (!d[field] || d[field].length > 100) throw Error("Check " + field);
@@ -104,7 +121,10 @@ function parse(raw, source) {
   });
   if (
     errors.length ||
-    meta.fields.slice().sort().join() != fields.slice().sort().join() ||
+    meta.fields
+      .filter((k) => !live || k !== "email")
+      .sort()
+      .join() != fields.slice().sort().join() ||
     !data.length ||
     data.length > 500
   )
@@ -132,6 +152,14 @@ async function api(path = "", method = "GET", body?, raw = false) {
 }
 const tier = (n) =>
   n >= 70 ? "Good fit" : n >= 40 ? "Possible fit" : "Low fit";
+function ApprovedCopy({ lead }) {
+  try {
+    const m = verified(lead);
+    return <>{"Subject: " + m.subject + "\n\n" + m.body}</>;
+  } catch {
+    return null;
+  }
+}
 function App() {
   const [rows, set] = useState<any[]>(() => {
     try {
@@ -142,6 +170,89 @@ function App() {
       return parse(csv, "Sample");
     }
   });
+  const [mailReady, readyMail] = useState(false),
+    [deliveryError, mailError] = useState("");
+  const dispatchDialog = useRef<HTMLDialogElement>(null),
+    sending = useRef(false);
+  function updateRow(row) {
+    set((prev) => prev.map((l) => (l.id === row.id ? row : l)));
+  }
+  const [gmailConnected, connectedMail] = useState(false);
+  const gmailToken = useRef(null);
+  function disconnectMail() {
+    gmailToken.current = null;
+    connectedMail(false);
+  }
+  async function connectMail() {
+    wait(true);
+    mailError("");
+    try {
+      gmailToken.current = await authorize();
+      connectedMail(true);
+    } catch (e) {
+      mailError(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  function preview() {
+    disconnectMail();
+    try {
+      verified(lead);
+      mailError("");
+      readyMail(false);
+      dispatchDialog.current.showModal();
+      loadGoogle()
+        .then(() => readyMail(true))
+        .catch((e) => mailError(e.message));
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+  async function dispatch() {
+    if (sending.current) return;
+    sending.current = true;
+    wait(true);
+    mailError("");
+    try {
+      verified(lead);
+      const token = gmailToken.current;
+      if (!token) throw Error("Connect Gmail first.");
+      const saved = JSON.parse(
+        localStorage.getItem("leadpilot-sync-v1") || "null",
+      );
+      if (saved) {
+        if (saved.dirty) throw Error("Wait for D1 sync before sending.");
+        const remote = await sync(saved.code);
+        const copy = remote.rows.find((l) => l.id === lead.id);
+        if (
+          !copy ||
+          remote.revision !== saved.revision ||
+          copy.approval?.id !== lead.approval.id ||
+          JSON.stringify(verified(copy)) !== JSON.stringify(verified(lead))
+        )
+          throw Error("The cloud copy changed. Reload before sending.");
+      }
+      const current = JSON.parse(localStorage.getItem(storage) || "[]").find(
+        (l) => l.id === lead.id,
+      );
+      if (
+        !current ||
+        current.approval?.id !== lead.approval.id ||
+        JSON.stringify(verified(current)) !== JSON.stringify(verified(lead))
+      )
+        throw Error("The local copy changed. Reload before sending.");
+      await deliver(lead, token);
+      updateRow({ ...lead, sent: new Date().toISOString() });
+      dispatchDialog.current.close();
+    } catch (e) {
+      mailError(e.message);
+    } finally {
+      disconnectMail();
+      sending.current = false;
+      wait(false);
+    }
+  }
   const [id, pick] = useState(null),
     [filter, filterBy] = useState("All leads"),
     [query, search] = useState(""),
@@ -208,6 +319,7 @@ function App() {
     .sort((a, b) => b.score - a.score);
   const lead = visible.find((l) => l.id === id) || visible[0];
   function leave() {
+    if (sending.current) return false;
     if (editing && draft !== lead?.draft && !confirm("Discard draft changes?"))
       return false;
     edit(false);
@@ -238,6 +350,17 @@ function App() {
         approved,
         version: lead.version,
       };
+      if (live && lead.sent) throw Error("This message was already sent.");
+      if (live)
+        Object.assign(change, {
+          approval:
+            approved && lead.email
+              ? {
+                  id: newCode(),
+                  snapshot: JSON.stringify(message({ ...lead, ...change })),
+                }
+              : null,
+        });
       const next = demo
         ? { ...lead, ...change }
         : await api("/" + lead.id, "PUT", change);
@@ -263,13 +386,28 @@ function App() {
                 : "Local workspace"}
           </span>
           <div className="grow" />
+          {live && (
+            <Sync
+              rows={rows}
+              replace={(items) => {
+                set(items);
+                edit(false);
+                pick(null);
+                search("");
+                filterBy("All leads");
+              }}
+              disabled={busy || editing}
+            />
+          )}
           {demo && (
             <button
               disabled={busy}
               className="plain"
               onClick={() => {
                 if (
-                  confirm("Replace local changes with the six sample leads?")
+                  confirm(
+                    "Replace all leads, including any synced cloud copy, with the six sample leads?",
+                  )
                 ) {
                   edit(false);
                   set(parse(csv, "Sample"));
@@ -283,7 +421,7 @@ function App() {
               <RotateCcw /> Reset demo
             </button>
           )}
-          <span className="avatar">PM</span>
+          {!live && <span className="avatar">PM</span>}
         </nav>
       </header>
       <main>
@@ -520,7 +658,36 @@ function App() {
                           : "Inferred industry: " + lead.prediction + ". "}
                         Other factors come from lead details.
                       </p>
-                      {lead.quote && <p>Draft evidence · “{lead.quote}”</p>}
+                      {lead.facts.excerpt && (
+                        <details>
+                          <summary>Homepage highlights</summary>
+                          <p>{lead.facts.excerpt}</p>
+                        </details>
+                      )}
+                      {lead.facts.sources?.map((src) => (
+                        <details key={src.url}>
+                          <summary>
+                            {src.kind} ·{" "}
+                            {src.title || new URL(src.url).pathname}
+                          </summary>
+                          <p>{src.excerpt}</p>
+                          <a href={src.url} target="_blank" rel="noreferrer">
+                            Read original page
+                          </a>
+                        </details>
+                      ))}
+                      {lead.quote && (
+                        <p>
+                          Draft evidence ·{" "}
+                          <a
+                            href={lead.quoteUrl || lead.facts.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            “{lead.quote}”
+                          </a>
+                        </p>
+                      )}
                       {lead.engine === "template" && (
                         <p>
                           AI draft unavailable or unverified. Review the
@@ -610,13 +777,35 @@ function App() {
                     : "First-touch email"}
                 </h3>
                 <small>
-                  {editing
-                    ? "Editing"
-                    : lead.approved
-                      ? "Approved"
-                      : "Needs review"}
+                  {lead.sent
+                    ? "Sent via Gmail"
+                    : editing
+                      ? "Editing"
+                      : lead.approved
+                        ? "Approved"
+                        : "Needs review"}
                 </small>
               </section>
+              {live && (
+                <label className="recipient">
+                  Recipient email
+                  <input
+                    type="email"
+                    placeholder="Add before approval to enable Gmail"
+                    maxLength={254}
+                    disabled={busy || lead.approved || editing}
+                    value={lead.email || ""}
+                    onChange={(e) =>
+                      updateRow({
+                        ...lead,
+                        email: e.target.value,
+                        approval: null,
+                        approved: false,
+                      })
+                    }
+                  />
+                </label>
+              )}
               {editing ? (
                 <textarea
                   aria-label="Email draft"
@@ -628,48 +817,117 @@ function App() {
               ) : (
                 <div className="copy">{lead.draft}</div>
               )}
-              <section className="actions">
-                <span>Nothing is sent automatically.</span>
-                <div className="grow" />
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    if (editing) edit(false);
-                    else {
-                      write(lead.draft);
-                      edit(true);
-                    }
-                  }}
-                >
-                  {editing ? (
-                    <>
-                      <X />
-                      Cancel
-                    </>
-                  ) : (
-                    <>
-                      <PenLine />
-                      Edit
-                    </>
-                  )}
-                </button>
-                <button
-                  className="primary"
-                  disabled={busy || (editing && !draft.trim())}
-                  onClick={() => save(!editing && !lead.approved)}
-                >
-                  <Check />
-                  {editing
-                    ? "Save draft"
-                    : lead.approved
-                      ? "Reopen"
-                      : "Approve"}
-                </button>
-              </section>
+              {lead.sent ? (
+                <p role="status">
+                  Sent to {lead.email} on {new Date(lead.sent).toLocaleString()}
+                </p>
+              ) : (
+                <section className="actions">
+                  <span>
+                    {live && lead.approved && !lead.approval
+                      ? "Reopen and enter a recipient before approving for Gmail."
+                      : "Nothing is sent automatically."}
+                  </span>
+                  <div className="grow" />
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      if (editing) edit(false);
+                      else {
+                        write(lead.draft);
+                        edit(true);
+                      }
+                    }}
+                  >
+                    {editing ? (
+                      <>
+                        <X />
+                        Cancel
+                      </>
+                    ) : (
+                      <>
+                        <PenLine />
+                        Edit
+                      </>
+                    )}
+                  </button>
+                  <button
+                    className="primary"
+                    disabled={busy || (editing && !draft.trim())}
+                    onClick={() => save(!editing && !lead.approved)}
+                  >
+                    <Check />
+                    {editing
+                      ? "Save draft"
+                      : lead.approved
+                        ? "Reopen"
+                        : "Approve"}
+                  </button>
+                </section>
+              )}
+              {live &&
+                lead.approved &&
+                lead.approval &&
+                !editing &&
+                !lead.sent && (
+                  <button
+                    disabled={busy}
+                    className="primary mail"
+                    onClick={preview}
+                  >
+                    <Send />
+                    Review &amp; send with Gmail
+                  </button>
+                )}
             </article>
           )}
         </div>
       </main>
+      {live && (
+        <dialog
+          ref={dispatchDialog}
+          onClose={disconnectMail}
+          className="sendBox"
+          onCancel={(e) => {
+            if (busy) e.preventDefault();
+          }}
+        >
+          <h2>Confirm Gmail delivery</h2>
+          <p>
+            To <strong>{lead?.email}</strong>
+          </p>
+          <div className="copy">
+            {lead?.approval && lead.email && validEmail(lead.email) ? (
+              <ApprovedCopy lead={lead} />
+            ) : null}
+          </div>
+          <p>
+            {gmailConnected
+              ? "Gmail connected. Send this exact message from the account you just chose?"
+              : "Choose your Google account and grant send-only access. Nothing sends until you select Send now. Only registered test accounts can connect."}
+          </p>
+          {deliveryError && <p role="alert">{deliveryError}</p>}
+          <section>
+            <button
+              disabled={busy}
+              onClick={() => dispatchDialog.current.close()}
+            >
+              Cancel
+            </button>
+            <button
+              className="primary"
+              disabled={!mailReady || busy}
+              onClick={gmailConnected ? dispatch : connectMail}
+            >
+              {busy
+                ? "Waiting for Gmail…"
+                : gmailConnected
+                  ? "Send now"
+                  : "Connect Gmail"}
+            </button>
+          </section>
+        </dialog>
+      )}
       <dialog
         ref={dialog}
         onCancel={(e) => {
@@ -738,9 +996,16 @@ function App() {
                   ? "This replaces the current draft and recalculates the score. "
                   : "Leave blank for manual scoring. "}
                 Research sends company details and role to Cloudflare. Contact
-                names stay in this browser.
+                names and email addresses stay on this device unless you enable
+                encrypted sync or send via Gmail.
               </p>
             </>
+          )}
+          {live && !target && (
+            <label>
+              Recipient email (optional)
+              <input name="email" type="email" maxLength={254} />
+            </label>
           )}
           {!target &&
             fields.map((field, i) => (

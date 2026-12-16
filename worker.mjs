@@ -1,3 +1,5 @@
+import { vault } from "./vault.mjs";
+import { deeper } from "./research.mjs";
 import { generate, model, backup } from "./generate.mjs";
 import rules from "./rules.json" with { type: "json" };
 import { classify, compose } from "./model.mjs";
@@ -108,7 +110,8 @@ async function inspect(host, company) {
     }
     if (!res.ok || !res.headers.get("content-type")?.includes("text/html"))
       break;
-    const facts = extract(await limited(res.body, 160000, true)),
+    const html = await limited(res.body, 420000, true);
+    const facts = extract(html),
       text = facts.title + " " + facts.description;
     if (
       text.length < 25 ||
@@ -119,7 +122,12 @@ async function inspect(host, company) {
       invalid(
         "The homepage did not confirm this company name. Check the brand and domain.",
       );
-    return { ...facts, url: url.href, checkedAt: new Date().toISOString() };
+    return {
+      ...facts,
+      ...(await deeper(html, url, limited, extract)),
+      url: url.href,
+      checkedAt: new Date().toISOString(),
+    };
   }
   invalid(
     "Could not read a company description. Check the domain or try another company.",
@@ -155,12 +163,17 @@ export async function research(data, ai) {
     invalid("Check lead details.");
   const facts = await inspect(domain(data.website), company);
   const text = facts.title + " " + facts.description;
+  const pages = [
+    { url: facts.url, excerpt: text + " " + facts.excerpt },
+    ...facts.sources,
+  ];
+  const context = pages.map((p) => p.excerpt).join("\n");
   let result = null,
     reason = "no-model";
   if (ai)
     for (const selected of [model, backup]) {
       try {
-        result = await generate(ai, company, role, text, selected);
+        result = await generate(ai, company, role, context, selected);
         if (result) break;
       } catch (error) {
         reason = ["unsafe", "shape", "evidence"].includes(error.message)
@@ -198,6 +211,10 @@ export async function research(data, ai) {
           body: result.body,
           subject: result.subject,
           quote: result.quote,
+          quoteUrl:
+            pages.find((p) =>
+              p.excerpt.toLowerCase().includes(result.quote.toLowerCase()),
+            )?.url || facts.url,
           engine: result.engine,
         }
       : { ...compose(values, text), engine: "template", reason }),
@@ -218,10 +235,28 @@ export default {
     if (url.pathname === "/api/health")
       return Response.json({
         status: "ok",
-        version: 2,
+        version: 3,
+        storage: env.DB ? "D1" : "local",
         engine: env.AI ? model : "naive-bayes",
       });
-    if (url.pathname !== "/api/qualify" || req.method !== "POST")
+    if (url.pathname === "/api/workspace") {
+      try {
+        return await vault(req, env, limited);
+      } catch (e) {
+        return Response.json(
+          {
+            detail: e.status
+              ? e.message
+              : "Storage unavailable. Your browser copy is unchanged.",
+          },
+          { status: e.status || 503 },
+        );
+      }
+    }
+    if (
+      !["/api/qualify", "/api/dispatch"].includes(url.pathname) ||
+      req.method !== "POST"
+    )
       return new Response("Not found", { status: 404 });
     try {
       if (
@@ -245,6 +280,18 @@ export default {
       } catch (e) {
         if (e.status) throw e;
         invalid("Invalid JSON.", 400);
+      }
+      if (url.pathname === "/api/dispatch") {
+        if (!/^[a-f0-9]{64}$/.test(data?.id || "")) invalid("Invalid approval");
+        const claimed = await env.DB.prepare(
+          "INSERT OR IGNORE INTO dispatches(id) VALUES(?)",
+        )
+          .bind(data.id)
+          .run();
+        return Response.json(
+          { reserved: !!claimed.meta.changes },
+          { status: claimed.meta.changes ? 201 : 409 },
+        );
       }
       return Response.json(await research(data, env.AI), {
         headers: { "cache-control": "no-store" },

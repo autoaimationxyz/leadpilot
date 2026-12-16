@@ -588,3 +588,84 @@ form label select {
     display: none;
   }
 }
+.syncBox > button,
+.syncBox > form,
+.sendBox section,
+.sendBox .copy {
+  margin: 14px 0 0;
+}
+.syncBox > p,
+.sendBox p {
+  margin: 12px 0;
+}
+.syncBox,
+.sendBox {
+  width: min(94%, 540px);
+}
+.sendBox .copy {
+  max-height: 40vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.sendBox section {
+  flex-wrap: wrap;
+}
+.recipient {
+  display: block;
+  margin: 14px 0;
+  font-size: 14px;
+  font-weight: 550;
+}
+.recipient input {
+  width: 100%;
+  margin-top: 5px;
+  font-size: 15px;
+  font-weight: 400;
+}
+.recipient input:disabled {
+  background: #f6f8fb;
+  color: #53627b;
+}
+.mail {
+  margin: 15px 0 0 auto;
+}
+details {
+  margin: 9px 0;
+}
+summary {
+  cursor: pointer;
+  font-weight: 550;
+  color: #274da6;
+}
+button.sync {
+  color: #274da6;
+  padding: 8px;
+}
+@media (max-width: 540px) {
+  nav {
+    gap: 4px;
+    flex-wrap: wrap;
+    height: auto;
+    padding: 10px 0;
+  }
+  .brand {
+    font-size: 17px;
+  }
+  .brand b {
+    width: 28px;
+    height: 28px;
+  }
+  nav button.plain {
+    font-size: 13px;
+    gap: 4px;
+  }
+  nav button.plain svg {
+    display: none;
+  }
+  .syncBox button {
+    font-size: 14px;
+  }
+  .actions {
+    justify-content: flex-end;
+  }
+}
