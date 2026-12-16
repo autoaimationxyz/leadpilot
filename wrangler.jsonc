@@ -2,6 +2,7 @@
   "name": "leadpilot",
   "main": "dist/index.mjs",
   "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["fetch_redirect_error"],
   "workers_dev": true,
   "preview_urls": false,
   "ai": {

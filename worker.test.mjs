@@ -486,6 +486,8 @@ test("Salesforce checks access without writing and limits writes to a My Domain 
   };
   for (const instance of [
     "demo.my.salesforce.com.example.org",
+    "demo.trailblaze.my.salesforce.com.example.org",
+    "demo.untrusted.my.salesforce.com",
     "localhost",
     "user@demo.my.salesforce.com",
     "demo.my.salesforce.com/other",
@@ -585,4 +587,18 @@ test("personal sender respects quota and reports uncertain results without retry
       assert.equal(calls[1].result, "uncertain");
     }
   }
+});
+
+test("Salesforce Trailhead accepts a partitioned My Domain without following redirects", async () => {
+  const instance = "qa-dev-ed.trailblaze.my.salesforce.com";
+  const req = new Request("https://app.example/api/salesforce", {
+    headers: { Authorization: "Bearer fixture-token-only" },
+  });
+  const res = await salesforce(req, { instance, check: true }, async (url, opt) => {
+    assert.equal(url, "https://" + instance + "/services/data/v64.0/sobjects/Lead/describe");
+    assert.equal(opt.redirect, "error");
+    assert.equal(opt.method, "GET");
+    return Response.json({ createable: true });
+  });
+  assert.equal(res.status, 200);
 });

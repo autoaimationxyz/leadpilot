@@ -157,7 +157,7 @@ export async function salesforce(req, data, request = fetch) {
     .replace(/^https:\/\//, "")
     .replace(/\/$/, "");
   if (
-    !/^[a-z0-9][a-z0-9-]{0,110}(?:\.sandbox)?\.my\.salesforce\.com$/.test(
+    !/^[a-z0-9][a-z0-9-]{0,110}(?:\.(?:sandbox|trailblaze))?\.my\.salesforce\.com$/.test(
       host,
     ) ||
     !/^Bearer [a-zA-Z0-9._!~+\/=-]{16,2048}$/.test(auth)

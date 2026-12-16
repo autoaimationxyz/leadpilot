@@ -4,7 +4,7 @@
 
 LeadPilot helps a sales rep decide which inbound leads to call first and what to ask. It reads public company pages, shows how five rules add up to a fit score, and drafts an email. The rep can edit the message, approve it for one recipient and send it now or [schedule it for later](#4-schedule-an-approved-email).
 
-Reps can also create a **HubSpot contact** or a **Salesforce lead** from the reviewed record. Both integrations support CSV import and export.
+**Live CRM checks passed on 16 December 2026.** LeadPilot created one test contact in HubSpot Free and one test lead in a Salesforce Developer Edition playground. I verified both saved records using synthetic data. [See the checks](#hubspot-and-salesforce-integrations).
 
 **Try the Delhivery replay.** Open the [live app](https://leadpilot.auto-aimation-xyz.workers.dev/) and select **View replay** if you already have a saved workspace. Read the Careers excerpt, check the 43/100 score, then edit and approve a copy of the email. The replay has no recipient and cannot send mail.
 
@@ -66,7 +66,7 @@ I matched the subject, body and test reference in the receiving inbox. The sende
 | Send now | LeadPilot recorded the send. I matched the subject and message body in the receiving Gmail inbox at 4:53 pm IST. |
 | Duplicate prevention | A second reservation for the same approval returned HTTP 409. No duplicate email was sent. |
 | Encrypted D1 sync | Save, restore, workspace isolation, stale-write rejection, update and deletion passed with test data. |
-| [Automated tests](https://github.com/autoaimationxyz/leadpilot/actions/runs/49783167155) | 13 Worker tests and 9 Python tests passed. The automated Gmail tests use a simulated transport. |
+| [Automated tests](https://github.com/autoaimationxyz/leadpilot/actions) | 23 Worker tests and 10 Python tests passed. The automated tests simulate external services. |
 
 These two live tests verify the delivery workflow. They do not establish conversion lift, time saved or deliverability at scale.
 
@@ -80,10 +80,17 @@ These two live tests verify the delivery workflow. They do not establish convers
 
 ### HubSpot and Salesforce integrations
 
+| Live test | Verification |
+| --- | --- |
+| HubSpot Free | I selected **Send to HubSpot** in the live dashboard and created a contact. One result matched the test email. I checked the name, role and company in HubSpot, revoked the test key and confirmed the contact remained. |
+| Salesforce Developer Edition | I checked Lead permissions through the deployed API, then created one lead. A Salesforce query went from zero matches to one. First name, last name, email, company, title and city all matched. I also opened the saved lead in Salesforce. |
+
+Both tests used the same fictional contact. No customer data or email outreach was involved.
+
 LeadPilot supports CSV imports and exports for HubSpot contacts and Salesforce leads. Map any custom columns during import. For a single live write, choose **Send to HubSpot** or **Send to Salesforce** under Lead activity. The Worker forwards only the selected fields and access credential. It does not retain credentials or run background CRM sync.
 
 - HubSpot uses a [service key](https://developers.hubspot.com/changelog/service-keys) with `crm.objects.contacts.write` or a compatible existing private app token. Create contact does a real write.
-- Salesforce uses your My Domain hostname and a short-lived OAuth access token from an API-enabled org. **Check access only** reads Lead permissions without sending contact data. **Create lead** writes a new record. An existing record is never updated. Only use provider accounts you are authorised to manage. CSV exchange remains available without API access.
+- Salesforce uses your My Domain hostname and a short-lived OAuth access token from an API-enabled org. Trailhead playgrounds can use a hostname such as `example-dev-ed.trailblaze.my.salesforce.com`. **Check access only** reads Lead permissions without sending contact data. **Create lead** writes a new record. An existing record is never updated. Only use provider accounts you are authorised to manage. CSV exchange remains available without API access.
 
 ### Workspace privacy
 
