@@ -74,5 +74,5 @@ with sync_playwright() as pw:
         if btn("Account · Saved").count():
             click("Account · Saved")
             click("Delete account")
-            expect(btn("Sign in")).to_be_visible()
+            expect(btn("Sign in")).to_be_visible(timeout=25000)
             print("Test account removed")

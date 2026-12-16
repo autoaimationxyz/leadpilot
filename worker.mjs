@@ -261,6 +261,17 @@ export default {
     const url = new URL(req.url);
     if (["/privacy", "/terms"].includes(url.pathname) && req.method === "GET")
       return policy(url.pathname);
+    if (
+      url.hostname === "leadpilot.auto-aimation-xyz.workers.dev" &&
+      url.pathname === "/googleffc620c3ea2f6e35.html" &&
+      ["GET", "HEAD"].includes(req.method)
+    )
+      return new Response(
+        req.method === "HEAD"
+          ? null
+          : "google-site-verification: googleffc620c3ea2f6e35.html",
+        { headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
     if (url.pathname === "/" && ["GET", "HEAD"].includes(req.method))
       return new Response(req.method === "HEAD" ? null : APP_HTML, {
         headers: {

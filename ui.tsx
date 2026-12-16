@@ -1289,7 +1289,7 @@ function App({ session, enter }) {
                       onClick={preview}
                     >
                       <Send />
-                      Review &amp; send with Gmail · testers
+                      Review &amp; send with Gmail
                     </button>
                   </>
                 )}
@@ -1341,7 +1341,7 @@ function App({ session, enter }) {
           <p>
             {gmailConnected
               ? "Gmail connected. Send this exact message from the account you just chose?"
-              : "Choose your Google account and grant send-only access. Nothing sends until you select Send now. Only registered test accounts can connect."}
+              : "Choose your Google account and grant send-only access. Nothing sends until you select Send now. Google verification is pending. Google may show an unverified app notice or limit access. You can also use Open in Gmail."}
           </p>
           {deliveryError && <p role="alert">{deliveryError}</p>}
           <section>

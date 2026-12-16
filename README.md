@@ -6,7 +6,7 @@ LeadPilot helps a sales rep decide which inbound leads to call first and what to
 
 **Try the Delhivery replay.** Open the [live app](https://leadpilot.auto-aimation-xyz.workers.dev/) and select **View replay** if you already have a saved workspace. Read the Careers excerpt, check the 43/100 score, then edit and approve a copy of the email. The replay has no recipient and cannot send mail.
 
-**Run fresh research** creates a separate Delhivery lead with a simulated contact. Website content and AI drafts can change. Anyone can open an approved draft in Gmail. Direct API sending is limited to Google test accounts.
+**Run fresh research** creates a separate Delhivery lead with a simulated contact. Website content and AI drafts can change. Anyone can open an approved draft in Gmail. The external Gmail OAuth client is in production. Google verification is pending, so warnings and a user cap apply.
 
 ![LeadPilot dashboard showing Delhivery at 43 out of 100 with a simulated Head of Sales contact](docs/images/dashboard.jpg)
 
@@ -87,7 +87,7 @@ The browser derives separate encryption and access keys from a random 256-bit co
 
 **Open in Gmail** hands an approved message to Gmail for any sender. Check the selected Google account, recipient and draft there. Use Gmail’s Send or Schedule send menu. The draft and recipient travel in the compose URL and may appear in browser history. Record the send manually after confirming it. The app cannot track changes or delivery in that window. Gmail manages its own scheduled messages separately from LeadPilot’s personal sender.
 
-**Direct API sending** uses a separate flow. The Gmail API client is in Google testing mode. Only added test users can connect. An optional email column is accepted in the live CSV import. Enter a single recipient, review or edit the draft and choose **Approve**. Then choose **Review & send with Gmail → Connect Gmail**, select the sending account and review Google's permission prompt. Google may show a test-app notice. Only **Send now** dispatches a message. Cancel closes the dialog without sending. Reopening, editing or researching again requires new approval.
+**Direct API sending** uses a separate flow. The Google Cloud project is in production with the send-only scope. Until Google approves the brand and sensitive scope, unverified-app warnings and the project’s 100-user cap apply. An optional email column is accepted in the live CSV import. Enter a single recipient, review or edit the draft and choose **Approve**. Then choose **Review & send with Gmail → Connect Gmail**, select the sending account and review Google's permission prompt. Only **Send now** dispatches a message. Cancel closes the dialog without sending. Reopening, editing or researching again requires new approval.
 
 For direct sending, the approval snapshot binds recipient, subject and body. The browser rechecks the current copy and any synced version before delivery. The Worker atomically reserves the random approval ID in D1 before the browser submits the MIME message directly to Gmail. Only the ID and timestamp are recorded in the dispatch table. A failed or uncertain send never retries automatically. Check Gmail Sent before reopening and approving a new attempt. This is a single-user review flow, not a multi-user compliance system.
 
