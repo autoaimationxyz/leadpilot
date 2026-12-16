@@ -521,3 +521,70 @@ form .primary {
     padding: 13px 18px;
   }
 }
+.intro,
+.research {
+  background: #eef4ff;
+  border: 1px solid #d6e3fc;
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin: 0 0 18px;
+}
+.research {
+  margin-top: 17px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #435879;
+}
+.research h3,
+.intro h3 {
+  color: #234899;
+}
+.research p,
+.intro p {
+  color: #425879;
+  margin: 6px 0;
+}
+.research button,
+.intro button {
+  color: #2149af;
+  padding: 8px 12px;
+}
+.research a {
+  margin-top: 4px;
+}
+.research section,
+.intro {
+  flex-wrap: wrap;
+}
+.research section h3 {
+  font-size: 15px;
+}
+dialog {
+  max-height: 92dvh;
+  overflow: auto;
+}
+form p {
+  font-size: 14px;
+}
+form label input,
+form label select {
+  padding: 8px 10px;
+}
+@media (max-width: 600px) {
+  .intro .grow {
+    flex: 1 0 100%;
+  }
+  .research,
+  .intro {
+    padding: 13px;
+  }
+  .research section {
+    gap: 6px;
+  }
+  .research h3 {
+    width: 100%;
+  }
+  .research .grow {
+    display: none;
+  }
+}

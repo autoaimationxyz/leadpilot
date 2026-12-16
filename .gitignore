@@ -9,3 +9,6 @@ hosted/
 *.zip
 *.png
 .DS_Store
+
+dist/
+.wrangler/

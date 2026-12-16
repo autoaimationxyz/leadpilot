@@ -13,4 +13,4 @@ jobs:
           node-version: '22'
       - run: pip install -r requirements.txt pytest
       - run: python -m pytest -q
-      - run: npm ci && npm run build
+      - run: npm ci && npm run build:worker && node --test worker.test.mjs

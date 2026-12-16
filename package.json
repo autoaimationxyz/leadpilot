@@ -1,7 +1,9 @@
 {
   "private": true,
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "build:worker": "node build.mjs --worker",
+    "deploy": "npm run build:worker && wrangler deploy"
   },
   "dependencies": {
     "esbuild": "^0.25.12",
@@ -11,6 +13,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "wrangler": "^4.174.0"
   }
 }

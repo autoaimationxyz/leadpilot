@@ -15,3 +15,18 @@ const html =
   js.outputFiles[0].text +
   "</script></body></html>";
 fs.writeFileSync("LeadPilot-Demo.html", html);
+if (process.argv.includes("--worker")) {
+  fs.mkdirSync("dist", { recursive: true });
+  await build({
+    entryPoints: ["worker.mjs"],
+    outfile: "dist/index.mjs",
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    define: {
+      APP_HTML: JSON.stringify(
+        html.replace('data-mode="demo"', 'data-mode="live"'),
+      ),
+    },
+  });
+}

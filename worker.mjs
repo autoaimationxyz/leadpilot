@@ -1,0 +1,263 @@
+import { generate, model, backup } from "./generate.mjs";
+import rules from "./rules.json" with { type: "json" };
+import { classify, compose } from "./model.mjs";
+const invalid = (message, status = 422) => {
+  throw Object.assign(new Error(message), { status });
+};
+export function domain(value) {
+  const host = String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/$/, "");
+  if (
+    host.length > 150 ||
+    !/^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(host) ||
+    /(^|\.)(internal|localhost|local|test|invalid|example|home|arpa|onion|lan|workers\.dev|chatgpt\.site)$/.test(
+      host,
+    )
+  )
+    invalid(
+      "Enter a public company domain without a path, e.g. www.flexport.com.",
+    );
+  return host;
+}
+async function limited(stream, max, truncate = false) {
+  if (!stream) invalid("Empty response.");
+  const r = stream.getReader(),
+    d = new TextDecoder();
+  let size = 0,
+    out = "";
+  try {
+    while (true) {
+      const { done, value } = await r.read();
+      if (done) break;
+      size += value.length;
+      if (size > max && !truncate) invalid("Request too large.", 413);
+      out += d.decode(
+        value.subarray(0, Math.min(value.length, max - size + value.length)),
+        { stream: true },
+      );
+      if (size >= max && truncate) break;
+    }
+    return out + d.decode();
+  } finally {
+    r.cancel().catch(() => {});
+  }
+}
+const clean = (s) =>
+  s
+    .replace(/&amp;|&#38;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;|&#x27;/gi, "'")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+export function extract(html) {
+  const head = html.split(/<\/head\s*>/i)[0].slice(0, 160000);
+  const title = clean(head.match(/<title[^>]*>([^<]{1,400})</i)?.[1] || "");
+  let description = "";
+  for (const [tag] of head.matchAll(/<meta\s[^>]{1,1600}>/gi)) {
+    if (!/(?:name|property)\s*=\s*["'](?:og:)?description["']/i.test(tag))
+      continue;
+    const hit = tag.match(/\bcontent\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    if (hit) {
+      description = clean(hit[1] || hit[2]).slice(0, 500);
+      break;
+    }
+  }
+  return { title, description };
+}
+const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+async function inspect(host, company) {
+  const root = host.replace(/^www\./, "");
+  if (root.split(".").length > 4) invalid("Use the main company domain.");
+  const name = norm(
+    company.replace(
+      /\s+(?:inc\.?|limited|ltd\.?|llc|corp\.?|pvt\.?|private)\b/gi,
+      "",
+    ),
+  );
+  if (name.length < 2) invalid("Enter the full company name.");
+  let url = new URL("https://" + host + "/");
+  for (let i = 0; i < 4; i++) {
+    const res = await fetch(url.href, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(6500),
+      headers: {
+        Accept: "text/html",
+        "User-Agent":
+          "LeadPilot/1.0 (+https://github.com/autoaimationxyz/leadpilot)",
+      },
+      cf: { cacheTtl: 1800, cacheEverything: true },
+    });
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      const next = new URL(res.headers.get("location"), url);
+      if (
+        next.protocol !== "https:" ||
+        next.username ||
+        next.password ||
+        next.port ||
+        next.hostname.replace(/^www\./, "") !== root
+      )
+        invalid(
+          "Use the final official company domain. Cross-domain redirects are blocked.",
+        );
+      url = next;
+      continue;
+    }
+    if (!res.ok || !res.headers.get("content-type")?.includes("text/html"))
+      break;
+    const facts = extract(await limited(res.body, 160000, true)),
+      text = facts.title + " " + facts.description;
+    if (
+      text.length < 25 ||
+      /just a moment|captcha|access denied|checking your browser/i.test(text)
+    )
+      break;
+    if (!norm(text).includes(name))
+      invalid(
+        "The homepage did not confirm this company name. Check the brand and domain.",
+      );
+    return { ...facts, url: url.href, checkedAt: new Date().toISOString() };
+  }
+  invalid(
+    "Could not read a company description. Check the domain or try another company.",
+    424,
+  );
+}
+const requests = new Map();
+function limit(key) {
+  const minute = Math.floor(Date.now() / 60000);
+  if (requests.size > 2048) requests.clear();
+  const prev = requests.get(key);
+  const count = prev?.minute === minute ? prev.count + 1 : 1;
+  requests.set(key, { minute, count });
+  if (count > 12)
+    invalid("Please wait a minute before researching more companies.", 429);
+}
+export async function research(data, ai) {
+  if (!data || typeof data !== "object") invalid("Expected a lead.");
+  const { company, role, city, staff, hiring, industry } = data;
+  if (
+    ![company, role, city, industry].every(
+      (s) =>
+        typeof s === "string" &&
+        s.trim() &&
+        s.length <= 100 &&
+        !/[\x00-\x1f]/.test(s),
+    ) ||
+    typeof hiring !== "boolean" ||
+    !Number.isInteger(staff) ||
+    staff < 1 ||
+    staff > 10000000
+  )
+    invalid("Check lead details.");
+  const facts = await inspect(domain(data.website), company);
+  const text = facts.title + " " + facts.description;
+  let result = null,
+    reason = "no-model";
+  if (ai)
+    for (const selected of [model, backup]) {
+      try {
+        result = await generate(ai, company, role, text, selected);
+        if (result) break;
+      } catch (error) {
+        reason = ["unsafe", "shape", "evidence"].includes(error.message)
+          ? "evidence-check"
+          : "inference-unavailable";
+      }
+    }
+  const local = classify(text);
+  const prediction = local === "Unknown" ? result?.industry || local : local;
+  const values = {
+    company,
+    role,
+    city,
+    staff,
+    hiring,
+    industry: prediction === "Unknown" ? industry : prediction,
+  };
+  const evidence = rules.map(([label, points, field, regex]) => ({
+    label,
+    field,
+    points: new RegExp(regex, "i").test(String(values[field])) ? points : 0,
+    source:
+      field === "industry" && prediction !== "Unknown"
+        ? "Website inference"
+        : "Lead input",
+  }));
+  return {
+    facts,
+    prediction,
+    industry: values.industry,
+    evidence,
+    score: evidence.reduce((s, e) => s + e.points, 0),
+    ...(result
+      ? {
+          body: result.body,
+          subject: result.subject,
+          quote: result.quote,
+          engine: result.engine,
+        }
+      : { ...compose(values, text), engine: "template", reason }),
+  };
+}
+export default {
+  async fetch(req, env = {}) {
+    const url = new URL(req.url);
+    if (url.pathname === "/" && ["GET", "HEAD"].includes(req.method))
+      return new Response(req.method === "HEAD" ? null : APP_HTML, {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    if (url.pathname === "/api/health")
+      return Response.json({
+        status: "ok",
+        version: 2,
+        engine: env.AI ? model : "naive-bayes",
+      });
+    if (url.pathname !== "/api/qualify" || req.method !== "POST")
+      return new Response("Not found", { status: 404 });
+    try {
+      if (
+        req.headers.get("origin") &&
+        new URL(req.headers.get("origin")).host !== url.host
+      )
+        invalid("Origin mismatch", 403);
+      if (!req.headers.get("content-type")?.startsWith("application/json"))
+        invalid("Expected JSON.", 415);
+      const key = req.headers.get("cf-connecting-ip") || "anonymous";
+      if (env.VISITOR_LIMIT) {
+        if (
+          !(await env.VISITOR_LIMIT.limit({ key })).success ||
+          !(await env.SITE_LIMIT.limit({ key: "all" })).success
+        )
+          invalid("Research limit reached. Try again in a minute.", 429);
+      } else limit(key);
+      let data;
+      try {
+        data = JSON.parse(await limited(req.body, 4096));
+      } catch (e) {
+        if (e.status) throw e;
+        invalid("Invalid JSON.", 400);
+      }
+      return Response.json(await research(data, env.AI), {
+        headers: { "cache-control": "no-store" },
+      });
+    } catch (e) {
+      return Response.json(
+        {
+          detail: e.status
+            ? e.message
+            : "The company website was unavailable. Check the domain or try again.",
+        },
+        { status: e.status || 502 },
+      );
+    }
+  },
+};

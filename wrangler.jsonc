@@ -1,0 +1,12 @@
+{
+  "name":"leadpilot",
+  "main":"dist/index.mjs",
+  "compatibility_date":"2026-09-01",
+  "workers_dev":true,
+  "preview_urls":false,
+  "ai":{"binding":"AI"},
+  "ratelimits":[
+    {"name":"VISITOR_LIMIT","namespace_id":"847161","simple":{"limit":6,"period":60}},
+    {"name":"SITE_LIMIT","namespace_id":"847162","simple":{"limit":30,"period":60}}
+  ]
+}

@@ -25,7 +25,37 @@ import {
 } from "lucide-react";
 import rules from "./rules.json";
 import csv from "./sample.csv";
-const demo = document.documentElement.dataset.mode === "demo";
+const live = document.documentElement.dataset.mode === "live";
+const demo = live || document.documentElement.dataset.mode === "demo";
+async function qualifyOnline(row, website) {
+  const { company, role, city, staff, hiring, industry } = row;
+  const response = await fetch("/api/qualify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      company,
+      role,
+      city,
+      staff,
+      hiring,
+      industry: row.inputIndustry || industry,
+      website,
+    }),
+    signal: AbortSignal.timeout(35000),
+  });
+  const out = await response.json();
+  if (!response.ok)
+    throw Error(out.detail || "Research unavailable. Try again later.");
+  return {
+    ...row,
+    ...out,
+    website,
+    inputIndustry: row.inputIndustry || industry,
+    draft:
+      "Subject: " + out.subject + "\n\nHi " + row.contact + ",\n\n" + out.body,
+    approved: false,
+  };
+}
 const fields = csv.split("\n")[0].split(",");
 const storage = "leadpilot-demo-1";
 const icons = [Inbox, Target, MailCheck];
@@ -119,7 +149,33 @@ function App() {
     [draft, write] = useState(""),
     [error, fail] = useState(""),
     [busy, wait] = useState(false),
-    [notes, note] = useState({});
+    [notes, note] = useState({}),
+    [target, targetLead] = useState(null);
+  function openForm(existing = null) {
+    if (!leave()) return;
+    fail("");
+    targetLead(existing);
+    dialog.current.querySelector("form").reset();
+    dialog.current.showModal();
+  }
+  function example() {
+    if (!leave()) return;
+    run(async () => {
+      const row = score(
+        {
+          company: "Flexport",
+          role: "Head of Sales",
+          contact: "Sam",
+          staff: 1000,
+          city: "San Francisco",
+          industry: "Unknown",
+          hiring: false,
+        },
+        "Example",
+      );
+      insert([await qualifyOnline(row, "www.flexport.com")]);
+    });
+  }
   const dialog = useRef<HTMLDialogElement>(null),
     file = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -169,7 +225,7 @@ function App() {
     }
   }
   function insert(items) {
-    set([...items, ...rows]);
+    set((prev) => [...items, ...prev]);
     pick(items[0].id);
     filterBy("All leads");
     search("");
@@ -200,18 +256,27 @@ function App() {
             LeadPilot
           </div>
           <span className="mode">
-            {demo ? "Interactive demo" : "Local workspace"}
+            {live
+              ? "Cloudflare Workers AI"
+              : demo
+                ? "Interactive demo"
+                : "Local workspace"}
           </span>
           <div className="grow" />
           {demo && (
             <button
+              disabled={busy}
               className="plain"
               onClick={() => {
                 if (
                   confirm("Replace local changes with the six sample leads?")
                 ) {
                   edit(false);
-                  insert(parse(csv, "Sample"));
+                  set(parse(csv, "Sample"));
+                  pick(null);
+                  filterBy("All leads");
+                  search("");
+                  fail("");
                 }
               }}
             >
@@ -253,17 +318,30 @@ function App() {
             disabled={busy}
             className="primary"
             onClick={() => {
-              if (leave()) {
-                fail("");
-                dialog.current.querySelector("form").reset();
-                dialog.current.showModal();
-              }
+              openForm();
             }}
           >
             <Plus />
             Add lead
           </button>
         </section>
+        {live && (
+          <section className="intro">
+            <div className="grow">
+              <h3>
+                <Globe />
+                Live company research
+              </h3>
+              <p>
+                Add a company website to score a lead and draft an email. Or try
+                Flexport with a sample contact.
+              </p>
+            </div>
+            <button disabled={busy} onClick={example}>
+              {busy ? "Working…" : "Research Flexport"}
+            </button>
+          </section>
+        )}
         <section className="stats">
           {["Total leads", "Good fit", "Approved"].map((name, i) => {
             let Icon = icons[i];
@@ -409,12 +487,64 @@ function App() {
                   {tier(lead.score)}
                 </div>
               </section>
+              {live && (
+                <div className="research">
+                  <section>
+                    <h3>
+                      <Globe />
+                      {lead.facts ? "Company research" : "Website research"}
+                    </h3>
+                    <div className="grow" />
+                    <button
+                      disabled={
+                        busy ||
+                        editing ||
+                        lead.approved ||
+                        lead.source === "Sample"
+                      }
+                      onClick={() => openForm(lead)}
+                    >
+                      {lead.facts ? "Research again" : "Research lead"}
+                    </button>
+                  </section>
+                  {lead.facts ? (
+                    <>
+                      <p>{lead.facts.description || lead.facts.title}</p>
+                      <a href={lead.facts.url} target="_blank" rel="noreferrer">
+                        {new URL(lead.facts.url).hostname}
+                      </a>{" "}
+                      · {new Date(lead.facts.checkedAt).toLocaleDateString()}
+                      <p>
+                        {lead.prediction === "Unknown"
+                          ? "Industry unclear. Using supplied industry."
+                          : "Inferred industry: " + lead.prediction + ". "}
+                        Other factors come from lead details.
+                      </p>
+                      {lead.quote && <p>Draft evidence · “{lead.quote}”</p>}
+                      {lead.engine === "template" && (
+                        <p>
+                          AI draft unavailable or unverified. Review the
+                          template below.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p>
+                      {lead.source === "Sample"
+                        ? "Fictional lead. Use Add lead to research a real company."
+                        : "Add a website to check the company and personalise this draft."}
+                    </p>
+                  )}
+                </div>
+              )}
               <section className="line">
                 <h3>Score breakdown</h3>
                 <small>
-                  {lead.source === "Sample"
-                    ? "Sample data"
-                    : lead.source + " input"}
+                  {lead.facts
+                    ? "Website + input"
+                    : lead.source === "Sample"
+                      ? "Sample data"
+                      : lead.source + " input"}
                 </small>
               </section>
               {lead.evidence.map((e) => (
@@ -475,7 +605,9 @@ function App() {
               <section className="line draft">
                 <h3>
                   <FileText />
-                  First-touch email
+                  {lead.facts && lead.engine !== "template"
+                    ? "AI email draft"
+                    : "First-touch email"}
                 </h3>
                 <small>
                   {editing
@@ -538,60 +670,119 @@ function App() {
           )}
         </div>
       </main>
-      <dialog ref={dialog}>
+      <dialog
+        ref={dialog}
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault();
             const d = Object.fromEntries(new FormData(e.currentTarget));
-            run(async () =>
-              insert([demo ? score(d, "Form") : await api("", "POST", d)]),
-            );
+            run(async () => {
+              if (!live)
+                return insert([
+                  demo ? score(d, "Form") : await api("", "POST", d),
+                ]);
+              const row =
+                target ||
+                score(
+                  {
+                    ...d,
+                    industry: String(d.industry || "").trim() || "Unknown",
+                  },
+                  "Form",
+                );
+              const updated = d.website
+                ? await qualifyOnline(row, d.website)
+                : row;
+              if (target) {
+                set((prev) =>
+                  prev.map((item) => (item.id === target.id ? updated : item)),
+                );
+                filterBy("All leads");
+                pick(target.id);
+                dialog.current.close();
+              } else insert([updated]);
+            });
           }}
         >
           <section>
-            <h2>Add lead</h2>
+            <h2>{target ? "Research " + target.company : "Add lead"}</h2>
             <div className="grow" />
             <button
               type="button"
+              disabled={busy}
               onClick={() => dialog.current.close()}
               aria-label="Close"
             >
               <X />
             </button>
           </section>
-          {fields.map((field, i) => (
-            <label key={field}>
-              {
-                [
-                  "Company",
-                  "First name",
-                  "Role",
-                  "City",
-                  "Staff count",
-                  "Industry",
-                  "Hiring for sales ops this month?",
-                ][i]
-              }
-              {field === "hiring" ? (
-                <select name={field}>
-                  <option value="false">No</option>
-                  <option value="true">Yes</option>
-                </select>
-              ) : (
+          {live && (
+            <>
+              <label>
+                Company website
                 <input
-                  name={field}
-                  type={field === "staff" ? "number" : "text"}
-                  min="1"
-                  max="10000000"
-                  maxLength={100}
-                  required
+                  key={target?.id || "new"}
+                  name="website"
+                  defaultValue={target?.website || ""}
+                  placeholder="www.flexport.com"
+                  required={!!target}
+                  maxLength={150}
                 />
-              )}
-            </label>
-          ))}
+              </label>
+              <p>
+                {target
+                  ? "This replaces the current draft and recalculates the score. "
+                  : "Leave blank for manual scoring. "}
+                Research sends company details and role to Cloudflare. Contact
+                names stay in this browser.
+              </p>
+            </>
+          )}
+          {!target &&
+            fields.map((field, i) => (
+              <label key={field}>
+                {
+                  [
+                    "Company",
+                    "First name",
+                    "Role",
+                    "City",
+                    "Staff count",
+                    "Industry",
+                    "Hiring for sales ops this month?",
+                  ][i]
+                }
+                {field === "hiring" ? (
+                  <select name={field}>
+                    <option value="false">No</option>
+                    <option value="true">Yes</option>
+                  </select>
+                ) : (
+                  <input
+                    name={field}
+                    type={field === "staff" ? "number" : "text"}
+                    min="1"
+                    max="10000000"
+                    maxLength={100}
+                    placeholder={
+                      live && field === "industry" ? "Infer from website" : ""
+                    }
+                    required={!live || field !== "industry"}
+                  />
+                )}
+              </label>
+            ))}
           {error && <p role="alert">{error}</p>}
           <button className="primary" disabled={busy}>
-            Qualify lead
+            {busy
+              ? "Researching company…"
+              : target
+                ? "Research and redraft"
+                : "Qualify lead"}
           </button>
         </form>
       </dialog>
