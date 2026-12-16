@@ -2,11 +2,60 @@
 
 [Try the live demo](https://leadpilot.auto-aimation-xyz.workers.dev/) · [Portfolio case study](https://praneelmohan.pages.dev/leadpilot)
 
-Review inbound leads, inspect the evidence for each score, and approve a first-touch email. This working prototype follows the [Northwind portfolio mockup](https://praneelmohan.pages.dev/leadpilot.html). All six starter records are fictional. The hosted app supports send-only Gmail for authorised testers. The offline file and Python app do not send mail.
+LeadPilot helps a sales rep decide which inbound leads to call first and what to ask. It reads public company pages, shows how five rules add up to a fit score, and drafts an email. The rep can edit the message, approve it for one recipient and send it through Gmail.
 
-## Live Cloudflare app
+**Try it without sending mail.** Open the [live app](https://leadpilot.auto-aimation-xyz.workers.dev/), choose **Research Flexport**, and open a source under **Company research**. Check the score and edit the draft. Only authorised Google test accounts can send.
 
-Select **Research Flexport** for a live example with a fictional contact and illustrative lead details. Or choose **Add lead**, supply a company name and homepage domain, enter the rep's information about the prospect, and choose **Qualify lead**. Leave industry blank for automatic classification. CSV imports start with input-only scores. Use **Research lead** on an imported row to add its website. Reopen an approved draft before refreshing research.
+![LeadPilot showing two fictional leads and the five scoring rules for Northwind Logistics](docs/images/dashboard.jpg)
+
+The dashboard above shows sample records. Northwind Logistics is fictional. The following test used a real company and a simulated contact.
+
+## One lead from research to inbox
+
+On 16 December 2026, I ran Delhivery through the deployed app. I used a simulated Head of Sales role and sent one approved test email to my own inbox. No message went to Delhivery.
+
+### 1. Find a specific reason to write
+
+The Worker checked the company name against the homepage and read the About and Careers pages. The [Careers page](https://www.delhivery.com/careers) mentioned “international freight solutions”. Workers AI used that phrase to draft a question about shipping needs. I could read the passage before deciding whether to use it.
+
+![The research panel with the Delhivery Careers excerpt expanded and the cited phrase highlighted](docs/images/research.jpg)
+
+### 2. Explain the 43/100 score
+
+| Signal | Evidence used in the test | Points |
+| --- | --- | ---: |
+| Industry | The website describes a logistics business. | 30 |
+| Contact role | Head of Sales, a simulated decision-maker. | 13 |
+| Team size | [75,251 people in Q2 FY27](https://www.delhivery.com/uploads/2026/10/EarningsPresentation_Q2FY27.pdf#page=10), outside the 50–250 target. | 0 |
+| Location | The [Gurugram corporate office](https://www.delhivery.com/uploads/2026/08/Notice_FY26.pdf#page=1) falls outside the target cities. | 0 |
+| Sales operations hiring | No current hiring signal was supplied. | 0 |
+
+**43 points means possible fit.** The score measures how closely the inputs match the configured customer profile. It does not estimate the chance of a sale.
+
+![The five score contributions and the Sent via Gmail status in the dashboard](docs/images/score.jpg)
+
+### 3. Edit, approve and send
+
+I edited the opening question to ask how the team weighs shipment size against destination. I approved the exact recipient and draft, connected Gmail, reviewed the message again, then selected **Send now**.
+
+![Body of the approved email asking which international freight enquiries to prioritise](docs/images/email.jpg)
+
+The screenshot shows the sent body without the address, greeting or signature.
+
+### What I verified
+
+| Check | Result |
+| --- | --- |
+| Live delivery | LeadPilot recorded the send. I matched the subject and message body in the receiving Gmail inbox at 4:53 pm IST. |
+| Duplicate prevention | A second reservation for the same approval returned HTTP 409. No duplicate email was sent. |
+| Encrypted D1 sync | Save, restore, workspace isolation, stale-write rejection, update and deletion passed with test data. |
+| [Automated tests](https://github.com/autoaimationxyz/leadpilot/actions/runs/49783167155) | 13 Worker tests and 9 Python tests passed. The automated Gmail tests use a simulated transport. |
+
+This run verifies the workflow. It does not establish conversion lift, time saved or deliverability at scale.
+
+## How the hosted app works
+
+Add a lead with its company name and website, or import a [sample CSV](sample.csv). CSV leads initially use the supplied fields. Choose **Research lead** to look up a company. Leave industry blank in the form for automatic classification. Reopen an approved draft before changing it.
 
 The public Worker serves React and handles POST /api/qualify. No OpenAI key is required. The browser keeps a local copy. Encrypted D1 sync is optional. Cloudflare processes the company domain, name, role, city, staff count, hiring flag and industry. The model receives company name, job role and public website excerpts. Only use data you are permitted to process. Reset demo replaces the current records, including the synced copy if sync is enabled.
 
@@ -82,7 +131,7 @@ curl -H 'Content-Type: text/csv' --data-binary @sample.csv http://127.0.0.1:8741
 
 ## Scoring assumptions
 
-These illustrative rules reproduce the 86-point mockup. They are not calibrated conversion probabilities. Scores of 70 and above indicate good fit, 40–69 possible fit, and below 40 low fit.
+The hosted app, offline demo and local API share the weights in [rules.json](rules.json). They are not calibrated conversion probabilities. Scores of 70 and above indicate good fit, 40–69 possible fit, and below 40 low fit.
 
 | Input | Points |
 | --- | ---: |
@@ -92,7 +141,7 @@ These illustrative rules reproduce the 86-point mockup. They are not calibrated 
 | Role includes Head, VP, Founder, Director, Chief, CEO or COO | 13 |
 | Mumbai, Bengaluru or Delhi | 14 |
 
-Northwind earns 30 + 25 + 18 + 13. Pune receives no metro points. Change rules.json and rebuild to update both implementations. Drafts use templates and supplied fields. The synchronous Python workflow uses SQLite. Background workers, PostgreSQL, ClickHouse, R2 and automatic research are outside this prototype.
+Northwind earns 30 + 25 + 18 + 13. Pune receives no metro points. Rebuild after changing the rules. Offline and local drafts use templates and supplied fields. The synchronous Python workflow uses SQLite. Background workers, PostgreSQL, ClickHouse, R2 and automatic research are outside this prototype.
 
 ## Development and checks
 
@@ -105,4 +154,4 @@ python -m pytest -q
 python check_browser.py
 ```
 
-The Python tests cover six labelled cases, draft content, CSV rejection and atomicity, approval conflicts and simulated research. The Chrome check compares the two score lists and exercises offline edits, persistence, CSV import and form entry. Screenshots stay local. CI runs the Python suite, Worker tests and both builds on pushes and pull requests.
+The Python tests cover six labelled cases, draft content, CSV rejection and atomicity, approval conflicts and simulated research. The Chrome check compares the two score lists and exercises offline edits, persistence, CSV import and form entry. Browser checks save their screenshots locally. CI runs the Python suite, Worker tests and both builds on pushes and pull requests.
