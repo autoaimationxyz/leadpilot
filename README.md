@@ -80,12 +80,12 @@ These two live tests verify the delivery workflow. They do not establish convers
 
 ### HubSpot and Salesforce integrations
 
-| Live test | Verification |
-| --- | --- |
-| HubSpot Free | I selected **Send to HubSpot** in the live dashboard and created a contact. One result matched the test email. I checked the name, role and company in HubSpot, revoked the test key and confirmed the contact remained. |
-| Salesforce Developer Edition | I checked Lead permissions through the deployed API, then created one lead. A Salesforce query went from zero matches to one. First name, last name, email, company, title and city all matched. I also opened the saved lead in Salesforce. |
+Both live tests used the same fictional contact. No customer data or outreach was involved.
 
-Both tests used the same fictional contact. No customer data or email outreach was involved.
+| Saved record | Verification |
+| --- | --- |
+| **HubSpot Free**<br>![HubSpot contact named Test LeadPilot with the CRM Test role](docs/images/hubspot.jpg) | I created the contact from the LeadPilot dashboard. One record matched the test email, name, company and role. I revoked the key and confirmed the contact remained. |
+| **Salesforce Developer Edition**<br>![Salesforce lead named Test LeadPilot with the CRM Test title and a test company](docs/images/salesforce.jpg) | I checked permissions through the live API and created one lead. A Salesforce query went from zero matches to one. First name, last name, email, company, title and city all matched. |
 
 LeadPilot supports CSV imports and exports for HubSpot contacts and Salesforce leads. Map any custom columns during import. For a single live write, choose **Send to HubSpot** or **Send to Salesforce** under Lead activity. The Worker forwards only the selected fields and access credential. It does not retain credentials or run background CRM sync.
 
