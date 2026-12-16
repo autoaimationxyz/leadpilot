@@ -1,0 +1,16 @@
+[
+["We arrange parcel returns and inventory storage for online shops.","Logistics",50,"CEO","Delhi",false,82],
+["Our team manages warehouse inventory and courier delivery.","Logistics",250,"Analyst","Indore",true,73],
+["Ocean freight forwarding for frozen food exporters.","Freight",251,"VP Sales","Mumbai",false,57],
+["Air cargo and customs clearance for touring exhibitions.","Freight",49,"Analyst","Jaipur",false,30],
+["We distribute industrial supplies to wholesale buyers.","Distribution",120,"Head of sales","Kochi",false,68],
+["A distributor of components for repair shops and retailers.","Distribution",null,"Unknown","Mumbai",false,44],
+["Cloud analytics software for warehouse managers.","Software",100,"Founder","Bengaluru",true,70],
+["Software platform for ocean freight brokers.","Software",50,"Analyst","Pune",false,25],
+["Shop our new range of running shoes and clothing online.","Retail",30,"COO","Delhi",false,27],
+["Discover home goods and seasonal fashion collections.","Retail",201,"Executive","Goa",false,25],
+["Insurance services for maritime shipping companies.","Finance",500,"Director","Pune",false,13],
+["We provide business loans and digital banking for retailers.","Finance",249,"Founder","Mumbai",true,70],
+["Our new website launches in spring.","Unknown",null,"VP Sales","Chennai",true,31],
+["See opening hours for the public library.","Unknown",40,"Librarian","Pune",false,0]
+]

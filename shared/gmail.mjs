@@ -136,7 +136,14 @@ export async function deliver(lead, accessToken, request = fetch, session) {
         signal: AbortSignal.timeout(20000),
       },
     );
-  } catch {
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "integration-error",
+        service: "Gmail",
+        kind: error?.name === "TimeoutError" ? "timeout" : "request-failed",
+      }),
+    );
     throw Error("Delivery uncertain. Check Gmail Sent before approving again.");
   }
   if (!response.ok)

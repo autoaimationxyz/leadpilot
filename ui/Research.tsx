@@ -51,6 +51,12 @@ export function Research({ lead, isReplay, busy, editing, openForm }) {
                   ? "How AI selected evidence"
                   : "Using all available sources"}
               </summary>
+              {Number.isFinite(lead.agent.durationMs) && (
+                <p>
+                  Planner time {lead.agent.durationMs} ms · Model calls{" "}
+                  {lead.agent.calls} · Cache hits {lead.agent.cacheHits}
+                </p>
+              )}
               {lead.agent.trace.map((step, i) => (
                 <p key={i}>
                   {step.tool === "read_source"
@@ -67,8 +73,10 @@ export function Research({ lead, isReplay, busy, editing, openForm }) {
               ))}
               {lead.agent.mode !== "tool" && (
                 <p>
-                  No usable tool selection. LeadPilot checked the available
-                  excerpts together.
+                  {lead.agent.reason
+                    ? "Fallback reason: " + lead.agent.reason + ". "
+                    : "No usable tool selection. "}
+                  LeadPilot checked the available excerpts together.
                 </p>
               )}
             </details>

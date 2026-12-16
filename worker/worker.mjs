@@ -49,7 +49,8 @@ async function limited(stream, max, truncate = false) {
     }
     return out + d.decode();
   } finally {
-    r.cancel().catch(() => {});
+    // The read is over. Cancellation cannot change its result.
+    r.cancel().catch(() => console.warn('{"event":"stream-cancel-failed"}'));
   }
 }
 const clean = (s) =>
@@ -166,6 +167,7 @@ export async function research(data, ai, cache) {
       (!Number.isInteger(staff) || staff < 1 || staff > 10000000))
   )
     invalid("Check lead details.");
+  const start = Date.now();
   const facts = await inspect(domain(data.website), company);
   const enriched = facts.enrichment;
   if (
@@ -197,9 +199,11 @@ export async function research(data, ai, cache) {
   const context = selectedEvidence.pages.map((p) => p.excerpt).join("\n");
   let result = null,
     reason = "no-model";
+  let draftCalls = 0;
   if (ai)
     for (const selected of [model, backup]) {
       try {
+        draftCalls++;
         result = await generate(ai, company, role, context, selected);
         if (
           result &&
@@ -216,6 +220,18 @@ export async function research(data, ai, cache) {
           : "inference-unavailable";
       }
     }
+  const { pages: usedPages, ...agent } = selectedEvidence;
+  console.info(
+    JSON.stringify({
+      event: "research-complete",
+      durationMs: Date.now() - start,
+      planner: agent.mode,
+      draftCalls,
+      sourceCount: usedPages.length,
+      draft: result ? (draftCalls === 1 ? "primary" : "backup") : "template",
+      fallbackReason: result ? null : reason,
+    }),
+  );
   const local = classify(text);
   const prediction = local === "Unknown" ? result?.industry || local : local;
   const values = {
@@ -233,7 +249,7 @@ export async function research(data, ai, cache) {
     staff,
     city,
     prediction,
-    agent: { mode: selectedEvidence.mode, trace: selectedEvidence.trace },
+    agent,
     modelIndustry: result?.industry ?? null,
     industry: values.industry,
     evidence,

@@ -1,3 +1,6 @@
+import { LeadForm } from "./LeadForm";
+import { LeadQueue } from "./LeadQueue";
+import { ScoreBreakdown } from "./ScoreBreakdown";
 import { Research } from "./Research";
 import { useQueue, Sender, Schedule } from "./Schedule";
 import { Account } from "./Account";
@@ -20,31 +23,24 @@ import {
   Send,
   Upload,
   Plus,
-  Search,
   Check,
-  CheckCircle2,
-  MinusCircle,
   PenLine,
   X,
   Users,
   MapPin,
   Building2,
   FileText,
-  ChevronDown,
   Globe,
   RotateCcw,
   Inbox,
   Target,
   MailCheck,
-  Download,
 } from "lucide-react";
 import { CrmReplay } from "./CrmReplay";
 import {
-  csv,
   live,
   demo,
   qualifyOnline,
-  fields,
   storage,
   score,
   parse,
@@ -60,7 +56,11 @@ function ApprovedCopy({ lead }) {
     const m = verified(lead);
     return <>{"Subject: " + m.subject + "\n\n" + m.body}</>;
   } catch {
-    return null;
+    return (
+      <span role="alert">
+        Reopen the draft and approve the current version.
+      </span>
+    );
   }
 }
 function Root() {
@@ -604,88 +604,17 @@ function App({ session, enter }) {
         </section>
         {error && <p role="alert">{error}</p>}
         <div className="layout">
-          <aside>
-            <section>
-              <h2>
-                Lead queue <small>{visible.length}</small>
-              </h2>
-              <div className="grow" />
-              <label className="filter">
-                <select
-                  aria-label="Filter leads"
-                  value={filter}
-                  onChange={(e) => leave() && filterBy(e.target.value)}
-                >
-                  {[
-                    "All leads",
-                    "Good fit",
-                    "Possible fit",
-                    "Low fit",
-                    "Pending",
-                    "Approved",
-                  ].map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
-                <ChevronDown />
-              </label>
-            </section>
-            <label className="search">
-              <Search />
-              <input
-                placeholder="Search leads"
-                value={query}
-                onChange={(e) => leave() && search(e.target.value)}
-              />
-            </label>
-            <div className="queue">
-              {visible.map((l) => (
-                <button
-                  key={l.id}
-                  className={l === lead ? "selected" : ""}
-                  onClick={() => {
-                    if (leave()) {
-                      pick(l.id);
-                      if (innerWidth <= 820)
-                        requestAnimationFrame(() =>
-                          document.querySelector("article").scrollIntoView(),
-                        );
-                    }
-                  }}
-                >
-                  <b className={"logo c" + (l.company.charCodeAt(0) % 6)}>
-                    {l.company
-                      .split(/\s+/)
-                      .slice(0, 2)
-                      .map((w) => w[0])
-                      .join("")
-                      .toUpperCase()}
-                  </b>
-                  <div className="grow">
-                    <strong>
-                      {l.company}
-                      {l.parentId ? " · Follow-up" : ""}
-                    </strong>
-                    <span>
-                      {l.researchError
-                        ? "Research failed"
-                        : l.contact + " · " + l.city}
-                      {l.stage && l.stage !== "Open" ? " · " + l.stage : ""}
-                    </span>
-                  </div>
-                  {l.approved && <CheckCircle2 color="teal" />}
-                  <em data-fit={tier(l.score)}>{l.score}</em>
-                </button>
-              ))}
-            </div>
-            <a
-              download="sample.csv"
-              href={"data:text/csv;charset=utf-8," + encodeURIComponent(csv)}
-            >
-              <Download />
-              Sample CSV
-            </a>
-          </aside>
+          <LeadQueue
+            visible={visible}
+            lead={lead}
+            filter={filter}
+            leave={leave}
+            filterBy={filterBy}
+            query={query}
+            search={search}
+            pick={pick}
+          />
+
           {!lead ? (
             <article>
               No matching leads. Try another filter or add a lead.
@@ -731,36 +660,8 @@ function App({ session, enter }) {
                   openForm={openForm}
                 />
               )}
-              <section className="line">
-                <h3>Score breakdown</h3>
-                <small>
-                  {lead.facts
-                    ? "Website + input"
-                    : lead.source === "Sample"
-                      ? "Sample data"
-                      : lead.source + " input"}
-                </small>
-              </section>
-              {lead.evidence.map((e) => (
-                <section
-                  className={"reason " + (!e.points ? "miss" : "")}
-                  key={e.field}
-                >
-                  {e.points ? <CheckCircle2 /> : <MinusCircle />}
-                  {lead[e.field] === null || lead[e.field] === "Unknown"
-                    ? "Unknown " + e.field
-                    : e.points
-                      ? e.label
-                      : [
-                          "Industry outside target",
-                          "Outside 50–250 staff",
-                          "No hiring signal supplied",
-                          "Role outside target",
-                          "Outside target metros",
-                        ][lead.evidence.indexOf(e)]}
-                  <b>+{e.points}</b>
-                </section>
-              ))}
+              <ScoreBreakdown lead={lead} />
+
               {!demo && document.documentElement.dataset.research === "on" && (
                 <>
                   <button
@@ -1050,130 +951,17 @@ function App({ session, enter }) {
           </section>
         </dialog>
       )}
-      <dialog
-        ref={dialog}
-        onCancel={(e) => {
-          if (busy) e.preventDefault();
-        }}
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const d = Object.fromEntries(new FormData(e.currentTarget));
-            run(async () => {
-              if (!live)
-                return insert([
-                  demo ? score(d, "Form") : await api("", "POST", d),
-                ]);
-              const row =
-                target ||
-                score(
-                  {
-                    ...d,
-                    industry: String(d.industry || "").trim() || "Unknown",
-                  },
-                  "Form",
-                );
-              const updated = d.website
-                ? await qualifyOnline(row, d.website)
-                : row;
-              if (target) {
-                set((prev) =>
-                  prev.map((item) => (item.id === target.id ? updated : item)),
-                );
-                filterBy("All leads");
-                pick(target.id);
-                dialog.current.close();
-              } else insert([updated]);
-            });
-          }}
-        >
-          <section>
-            <h2>{target ? "Research " + target.company : "Add lead"}</h2>
-            <div className="grow" />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => dialog.current.close()}
-              aria-label="Close"
-            >
-              <X />
-            </button>
-          </section>
-          {live && (
-            <>
-              <label>
-                Company website
-                <input
-                  key={target?.id || "new"}
-                  name="website"
-                  defaultValue={target?.website || ""}
-                  placeholder="www.flexport.com"
-                  required={!!target}
-                  maxLength={150}
-                />
-              </label>
-              <p>
-                {target
-                  ? "This replaces the current draft and recalculates the score. "
-                  : "Only company is required. Add a website to look for industry, staff, location and a named leader. Leave contact and role blank to discover both. "}
-                Research sends company details and role to Cloudflare. Missing
-                fields may trigger a Wikidata lookup by company name. Research
-                does not submit your contact name or email. Review inferred
-                details before outreach.
-              </p>
-            </>
-          )}
-          {live && !target && (
-            <label>
-              Recipient email (optional)
-              <input name="email" type="email" maxLength={254} />
-            </label>
-          )}
-          {!target &&
-            fields.map((field, i) => (
-              <label key={field}>
-                {
-                  [
-                    "Company",
-                    "First name",
-                    "Role",
-                    "City",
-                    "Staff count",
-                    "Industry",
-                    "Hiring for sales ops this month?",
-                  ][i]
-                }
-                {field === "hiring" ? (
-                  <select name={field}>
-                    <option value="false">No</option>
-                    <option value="true">Yes</option>
-                  </select>
-                ) : (
-                  <input
-                    name={field}
-                    type={field === "staff" ? "number" : "text"}
-                    min="1"
-                    max="10000000"
-                    maxLength={100}
-                    placeholder={
-                      live && field === "industry" ? "Infer from website" : ""
-                    }
-                    required={!live || field === "company"}
-                  />
-                )}
-              </label>
-            ))}
-          {error && <p role="alert">{error}</p>}
-          <button className="primary" disabled={busy}>
-            {busy
-              ? "Researching company…"
-              : target
-                ? "Research and redraft"
-                : "Qualify lead"}
-          </button>
-        </form>
-      </dialog>
+      <LeadForm
+        dialog={dialog}
+        busy={busy}
+        target={target}
+        run={run}
+        insert={insert}
+        set={set}
+        filterBy={filterBy}
+        pick={pick}
+        error={error}
+      />
     </>
   );
 }

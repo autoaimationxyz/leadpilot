@@ -59,8 +59,24 @@ function invoke(call, pages) {
 }
 export async function chooseEvidence(ai, pages, cache) {
   const trace = [];
-  const fallback = { mode: "all-sources", trace, pages };
-  if (!ai) return fallback;
+  const start = Date.now();
+  let calls = 0;
+  let reason = "insufficient-evidence";
+  function finish(selected, failure = null) {
+    const mode = failure ? "all-sources" : "tool";
+    const stats = {
+      mode,
+      reason: failure,
+      calls,
+      durationMs: Date.now() - start,
+      cacheHits: trace.filter((step) => step.cached).length,
+    };
+    // Emit bounded categories only. Errors can contain private request text.
+    const log = failure ? console.warn : console.info;
+    log(JSON.stringify({ event: "planner", ...stats }));
+    return { ...stats, trace, pages: selected };
+  }
+  if (!ai) return finish(pages, "no-model");
   const menu = pages.map((p, index) => ({
     index,
     path: new URL(p.url).pathname,
@@ -77,6 +93,7 @@ export async function chooseEvidence(ai, pages, cache) {
   // Cache only the native call decision for an identical public evidence set.
   // Never cache lead inputs, generated emails or account data.
   for (let turn = 0; turn < 2; turn++) {
+    let stage = "planner-error";
     try {
       const input = {
         messages,
@@ -96,33 +113,56 @@ export async function chooseEvidence(ai, pages, cache) {
               ]),
             )),
         );
-      const hit = key ? await cache.match(key).catch(() => null) : null;
-      let result;
-      if (hit) result = await hit.json();
-      else {
+      let hit = false,
+        result;
+      const valid = (value) =>
+        value &&
+        ["read_source", "find_passages"].includes(value.name) &&
+        Array.isArray(value.indexes) &&
+        value.indexes.length <= 3 &&
+        value.indexes.every((i) => Number.isInteger(i) && pages[i]);
+      // A cache miss only costs another planner call. Never discard good evidence.
+      if (key) {
+        try {
+          const response = await cache.match(key);
+          if (response) {
+            result = await response.json();
+            if (!valid(result) || !result.indexes.length)
+              throw Error("invalid cache record");
+            hit = true;
+          }
+        } catch {
+          console.warn('{"event":"planner-cache","operation":"read-failed"}');
+        }
+      }
+      if (!hit) {
+        stage = "inference-unavailable";
+        calls++;
         const output = await ai.run(model, input);
-        const calls =
+        stage = "invalid-tool";
+        const toolCalls =
           output.tool_calls ??
           output.choices?.[0]?.message?.tool_calls ??
           output.response?.tool_calls;
-        if (!Array.isArray(calls) || !calls.length) break;
-        result = invoke(calls[0], pages);
-        if (key && result.indexes.length)
-          await cache
-            .put(
+        if (!Array.isArray(toolCalls) || !toolCalls.length)
+          return finish(pages, "no-tool");
+        result = invoke(toolCalls[0], pages);
+        if (key && result.indexes.length) {
+          try {
+            await cache.put(
               key,
               Response.json(result, {
                 headers: { "Cache-Control": "public, max-age=900" },
               }),
-            )
-            .catch(() => {});
+            );
+          } catch {
+            console.warn(
+              '{"event":"planner-cache","operation":"write-failed"}',
+            );
+          }
+        }
       }
-      if (
-        !["read_source", "find_passages"].includes(result.name) ||
-        !Array.isArray(result.indexes) ||
-        !result.indexes.every((i) => Number.isInteger(i) && pages[i])
-      )
-        break;
+      if (!valid(result)) return finish(pages, "invalid-tool");
       const picked = result.indexes.map((i) => pages[i]);
       trace.push({
         tool: result.name,
@@ -130,15 +170,16 @@ export async function chooseEvidence(ai, pages, cache) {
         cached: !!hit,
       });
       if (picked.some((p) => p.excerpt.trim().length >= 32))
-        return { mode: "tool", trace, pages: picked };
+        return finish(picked);
       messages.push({
         role: "user",
         content:
           "The previous search returned insufficient evidence. Use read_source for a different page.",
       });
     } catch {
+      reason = stage;
       break;
     }
   }
-  return fallback;
+  return finish(pages, reason);
 }

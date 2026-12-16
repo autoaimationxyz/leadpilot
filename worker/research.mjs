@@ -32,7 +32,8 @@ export function pageInfo(html, base) {
   const parser = new Parser({
     onopentag(tag, attrs) {
       if (tag === "a" && attrs.href && attrs.href.length < 240) {
-        try {
+        // Invalid hrefs are expected in third-party markup. Keep processing the page.
+        if (URL.canParse(attrs.href, base)) {
           const u = new URL(attrs.href, base);
           u.hash = "";
           u.search = "";
@@ -63,7 +64,7 @@ export function pageInfo(html, base) {
                 break;
               }
           }
-        } catch {}
+        }
       }
       if (omit.has(tag)) skip++;
       if (!skip && blocks.has(tag)) {

@@ -10,7 +10,9 @@ const js = await build({
 });
 const html =
   '<!doctype html><html lang="en" data-mode="demo"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LeadPilot · Review queue</title><style>' +
-  fs.readFileSync("ui/ui.css", "utf8") +
+  ["ui/ui.css", "ui/pipeline.css"]
+    .map((file) => fs.readFileSync(file, "utf8"))
+    .join("\n") +
   '</style><body><div id="root"></div><script>' +
   js.outputFiles[0].text +
   "</script></body></html>";

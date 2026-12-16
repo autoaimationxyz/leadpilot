@@ -139,7 +139,14 @@ export async function hubspot(req, data, request = fetch) {
             : "HubSpot rejected the request. Check permissions and fields.",
           r.status === 409 ? 409 : 422,
         );
-  } catch {
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "integration-error",
+        service: "HubSpot",
+        kind: error?.name === "TimeoutError" ? "timeout" : "request-failed",
+      }),
+    );
     return json("Connection failed. Check HubSpot before retrying.", 502);
   }
 }
@@ -219,7 +226,14 @@ export async function salesforce(req, data, request = fetch) {
     return result.success && result.id
       ? json("Lead created in Salesforce.", 201)
       : json("Check Salesforce before retrying.", 502);
-  } catch {
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "integration-error",
+        service: "Salesforce",
+        kind: error?.name === "TimeoutError" ? "timeout" : "request-failed",
+      }),
+    );
     return json(
       "Connection failed. Check your Salesforce instance before retrying.",
       502,
