@@ -101,12 +101,20 @@ export function authorize() {
       .requestAccessToken();
   });
 }
-export async function deliver(lead, accessToken, request = fetch) {
+import { keys } from "./sync.mjs";
+export async function deliver(lead, accessToken, request = fetch, session) {
   const raw = rawMail(lead);
+  if (!session?.handle) throw Error("Sign in to send.");
+  const { auth } = await keys(session.code);
   const reservation = await request("/api/dispatch", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: lead.approval.id }),
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + auth,
+      "X-Account": session.handle,
+    },
+    redirect: "error",
+    body: JSON.stringify({ id: lead.approval.id, revision: session.revision }),
   });
   if (!reservation.ok)
     throw Error(

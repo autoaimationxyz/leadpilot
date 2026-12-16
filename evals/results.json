@@ -1,0 +1,79 @@
+{
+  "checkedAt": "2026-12-16T13:39:52.464Z",
+  "metrics": {
+    "total": 6,
+    "classification": 6,
+    "modelClassification": 4,
+    "selected": 6,
+    "uncached": 6,
+    "supported": 6
+  },
+  "results": [
+    {
+      "company": "Delhivery",
+      "website": "www.delhivery.com",
+      "expected": "Logistics",
+      "industry": "Logistics",
+      "modelIndustry": "Logistics",
+      "engine": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "tool": "read_source",
+      "cached": false,
+      "supported": true
+    },
+    {
+      "company": "Stripe",
+      "website": "stripe.com",
+      "expected": "Finance",
+      "industry": "Finance",
+      "modelIndustry": "Finance",
+      "engine": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+      "tool": "read_source",
+      "cached": false,
+      "supported": true
+    },
+    {
+      "company": "HubSpot",
+      "website": "www.hubspot.com",
+      "expected": "Software",
+      "industry": "Software",
+      "modelIndustry": "Software",
+      "engine": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+      "tool": "read_source",
+      "cached": false,
+      "supported": true
+    },
+    {
+      "company": "Flexport",
+      "website": "www.flexport.com",
+      "expected": "Freight",
+      "industry": "Freight",
+      "modelIndustry": "Logistics",
+      "engine": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+      "tool": "read_source",
+      "cached": false,
+      "supported": true
+    },
+    {
+      "company": "IKEA",
+      "website": "www.ikea.com",
+      "expected": "Retail",
+      "industry": "Retail",
+      "modelIndustry": "Finance",
+      "engine": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "tool": "read_source",
+      "cached": false,
+      "supported": true
+    },
+    {
+      "company": "Salesforce",
+      "website": "www.salesforce.com",
+      "expected": "Software",
+      "industry": "Software",
+      "modelIndustry": "Software",
+      "engine": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+      "tool": "read_source",
+      "cached": false,
+      "supported": true
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
-import { hash, seal } from "./queue.mjs";
-import { keys, newCode } from "./sync.mjs";
-import { verified } from "./gmail.mjs";
-import { record } from "./pipeline.mjs";
+import { hash, seal } from "../shared/queue.mjs";
+import { keys, newCode } from "../shared/sync.mjs";
+import { verified } from "../shared/gmail.mjs";
+import { record } from "../shared/pipeline.mjs";
 
 const relay = (session, salt) => hash("relay:" + session.code + ":" + salt);
 async function request(session, action, data = {}) {

@@ -1,11 +1,12 @@
+import { chooseEvidence } from "./agent.mjs";
 import { policy } from "./policy.mjs";
 import { directory } from "./directory.mjs";
-import { queue } from "./queue.mjs";
-import { hubspot, salesforce } from "./pipeline.mjs";
+import { queue, hash } from "../shared/queue.mjs";
+import { hubspot, salesforce } from "../shared/pipeline.mjs";
 import { vault } from "./vault.mjs";
 import { deeper } from "./research.mjs";
 import { generate, model, backup } from "./generate.mjs";
-import rules from "./rules.json" with { type: "json" };
+import rules from "../rules.json" with { type: "json" };
 import { classify, compose } from "./model.mjs";
 const invalid = (message, status = 422) => {
   throw Object.assign(new Error(message), { status });
@@ -148,7 +149,7 @@ function limit(key) {
   if (count > 12)
     invalid("Please wait a minute before researching more companies.", 429);
 }
-export async function research(data, ai) {
+export async function research(data, ai, cache) {
   if (!data || typeof data !== "object") invalid("Expected a lead.");
   const { company, hiring, industry } = data;
   let { role, city, staff } = data;
@@ -192,14 +193,23 @@ export async function research(data, ai) {
     { url: facts.url, excerpt: text + " " + facts.excerpt },
     ...facts.sources,
   ];
-  const context = pages.map((p) => p.excerpt).join("\n");
+  const selectedEvidence = await chooseEvidence(ai, pages, cache);
+  const context = selectedEvidence.pages.map((p) => p.excerpt).join("\n");
   let result = null,
     reason = "no-model";
   if (ai)
     for (const selected of [model, backup]) {
       try {
         result = await generate(ai, company, role, context, selected);
-        if (result) break;
+        if (
+          result &&
+          selectedEvidence.pages.some((p) =>
+            p.excerpt.toLowerCase().includes(result.quote.toLowerCase()),
+          )
+        )
+          break;
+        result = null;
+        throw Error("evidence");
       } catch (error) {
         reason = ["unsafe", "shape", "evidence"].includes(error.message)
           ? "evidence-check"
@@ -216,6 +226,38 @@ export async function research(data, ai) {
     hiring,
     industry: prediction === "Unknown" ? industry : prediction,
   };
+  const evidence = evaluateFit(values, data, prediction, enriched);
+  return {
+    facts,
+    role,
+    staff,
+    city,
+    prediction,
+    agent: { mode: selectedEvidence.mode, trace: selectedEvidence.trace },
+    modelIndustry: result?.industry ?? null,
+    industry: values.industry,
+    evidence,
+    score: evidence.reduce((s, e) => s + e.points, 0),
+    ...(result
+      ? {
+          body: result.body,
+          subject: result.subject,
+          quote: result.quote,
+          quoteUrl:
+            selectedEvidence.pages.find((p) =>
+              p.excerpt.toLowerCase().includes(result.quote.toLowerCase()),
+            )?.url || facts.url,
+          engine: result.engine,
+        }
+      : { ...compose(values, text), engine: "template", reason }),
+  };
+}
+export function evaluateFit(
+  values,
+  data = values,
+  prediction = "Unknown",
+  enriched = {},
+) {
   const evidence = rules.map(([label, points, field, regex]) => ({
     label,
     field,
@@ -233,28 +275,7 @@ export async function research(data, ai) {
             ? "Unknown"
             : "Lead input",
   }));
-  return {
-    facts,
-    role,
-    staff,
-    city,
-    prediction,
-    industry: values.industry,
-    evidence,
-    score: evidence.reduce((s, e) => s + e.points, 0),
-    ...(result
-      ? {
-          body: result.body,
-          subject: result.subject,
-          quote: result.quote,
-          quoteUrl:
-            pages.find((p) =>
-              p.excerpt.toLowerCase().includes(result.quote.toLowerCase()),
-            )?.url || facts.url,
-          engine: result.engine,
-        }
-      : { ...compose(values, text), engine: "template", reason }),
-  };
+  return evidence;
 }
 export default {
   async fetch(req, env = {}) {
@@ -354,19 +375,38 @@ export default {
       if (url.pathname === "/api/hubspot") return await hubspot(req, data);
       if (url.pathname === "/api/dispatch") {
         if (!/^[a-f0-9]{64}$/.test(data?.id || "")) invalid("Invalid approval");
-        const claimed = await env.DB.prepare(
-          "INSERT OR IGNORE INTO dispatches(id) VALUES(?)",
+        const auth = req.headers.get("Authorization") || "";
+        const owner = req.headers.get("X-Account") || "";
+        if (
+          !/^Bearer [a-f0-9]{64}$/.test(auth) ||
+          !/^[a-f0-9]{64}$/.test(owner)
         )
-          .bind(data.id)
+          invalid("Sign in to send.", 401);
+        const verifier = await hash(auth);
+        const account = await env.DB.prepare(
+          "SELECT revision FROM accounts WHERE handle=? AND verifier=?",
+        )
+          .bind(owner, verifier)
+          .first();
+        if (!account) invalid("Sign in again.", 401);
+        if (account.revision !== data.revision)
+          invalid("Refresh your workspace.", 412);
+        const claimed = await env.DB.prepare(
+          "INSERT OR IGNORE INTO dispatches(id) SELECT ? FROM accounts WHERE handle=? AND verifier=? AND revision=?",
+        )
+          .bind(data.id, owner, verifier, data.revision)
           .run();
         return Response.json(
           { reserved: !!claimed.meta.changes },
           { status: claimed.meta.changes ? 201 : 409 },
         );
       }
-      return Response.json(await research(data, env.AI), {
-        headers: { "cache-control": "no-store" },
-      });
+      return Response.json(
+        await research(data, env.AI, globalThis.caches?.default),
+        {
+          headers: { "cache-control": "no-store" },
+        },
+      );
     } catch (e) {
       return Response.json(
         {

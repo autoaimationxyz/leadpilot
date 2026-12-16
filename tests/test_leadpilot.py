@@ -5,8 +5,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import Lead, qualify
-from app import app
+from api.qualification import Lead, qualify
+from api.app import app
 
 sample = Path("tests/fixtures/legacy.csv").read_text()
 cases = list(csv.DictReader(sample.splitlines()))

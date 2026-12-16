@@ -1,9 +1,10 @@
+import { Research } from "./Research";
 import { useQueue, Sender, Schedule } from "./Schedule";
 import { Account } from "./Account";
 import { Overview, Timeline, GmailHandoff } from "./Pipeline";
-import { record } from "./pipeline.mjs";
+import { record } from "../shared/pipeline.mjs";
 import { Sync } from "./Sync";
-import { newCode, sync } from "./sync.mjs";
+import { newCode, sync } from "../shared/sync.mjs";
 import {
   authorize,
   loadGoogle,
@@ -11,10 +12,10 @@ import {
   verified,
   deliver,
   validEmail,
-} from "./gmail.mjs";
+} from "../shared/gmail.mjs";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import Papa from "papaparse";
+
 import {
   Send,
   Upload,
@@ -37,186 +38,23 @@ import {
   MailCheck,
   Download,
 } from "lucide-react";
-import hubspotImage from "./docs/images/hubspot.jpg";
-import salesforceImage from "./docs/images/salesforce.jpg";
-import rules from "./rules.json";
-import csv from "./sample.csv";
-import legacyCsv from "./tests/fixtures/legacy.csv";
-const live = document.documentElement.dataset.mode === "live";
-const demo = live || document.documentElement.dataset.mode === "demo";
-async function qualifyOnline(row, website) {
-  const { company, role, city, staff, hiring, industry } = row;
-  const response = await fetch("/api/qualify", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      company,
-      directory: true,
-      findContact:
-        !row.email && row.contact === "Unknown" && role === "Unknown",
-      role,
-      city,
-      staff,
-      hiring,
-      industry: row.inputIndustry || industry,
-      website,
-    }),
-    signal: AbortSignal.timeout(35000),
-  });
-  const out = await response.json();
-  if (!response.ok)
-    throw Object.assign(
-      Error(out.detail || "Research unavailable. Try again later."),
-      { status: response.status },
-    );
-  const person = out.facts?.enrichment?.person;
-  const contact =
-    !row.email &&
-    row.contact === "Unknown" &&
-    person &&
-    person.role === out.role
-      ? person.value
-      : row.contact;
-  return record(
-    {
-      ...row,
-      ...out,
-      contact,
-      researchError: null,
-      handedOff: null,
-      approval: null,
-      quote: out.quote || null,
-      quoteUrl: out.quoteUrl || null,
-      website,
-      inputIndustry: row.inputIndustry || industry,
-      draft:
-        "Subject: " +
-        out.subject +
-        "\n\nHi " +
-        (contact === "Unknown" ? "there" : contact.split(" ")[0]) +
-        ",\n\n" +
-        out.body,
-      approved: false,
-    },
-    "Researched website · " + out.score + "/100",
-  );
-}
-const fields = csv.split("\n")[0].split(",");
-const storage = "leadpilot-demo-1";
+import { CrmReplay } from "./CrmReplay";
+import {
+  csv,
+  live,
+  demo,
+  qualifyOnline,
+  fields,
+  storage,
+  score,
+  parse,
+  api,
+  tier,
+  delhiveryInput,
+  replay,
+  initialRows,
+} from "./leads";
 const icons = [Inbox, Target, MailCheck];
-function score(row, source) {
-  const d = { ...row };
-  if (live) {
-    for (const key of ["contact", "role", "city", "industry"])
-      if (!String(d[key] || "").trim()) d[key] = "Unknown";
-    if (!d.hiring) d.hiring = "false";
-    if (d.website?.length > 150) throw Error("Website is too long.");
-  }
-  if (d.email) {
-    d.email = d.email.trim();
-    if (!validEmail(d.email)) throw Error("Check the recipient email.");
-  }
-  for (const field of fields) {
-    d[field] = String(d[field] ?? "").trim();
-    if (live && field === "staff" && !d.staff) continue;
-    if (!d[field] || d[field].length > 100) throw Error("Check " + field);
-  }
-  if (
-    (d.staff !== "" &&
-      (!/^[1-9]\d*$/.test(d.staff) || +d.staff < 1 || +d.staff > 10000000)) ||
-    !/^(true|false)$/i.test(d.hiring)
-  )
-    throw Error("Check staff count and hiring (true or false)");
-  d.staff = d.staff === "" ? null : +d.staff;
-  d.hiring = d.hiring.toLowerCase() === "true";
-  const evidence = rules.map(([label, p, field, regex]) => ({
-    label,
-    field,
-    points: new RegExp(String(regex), "i").test(d[field]) ? p : 0,
-  }));
-  const draft =
-    "Hi " +
-    (d.contact === "Unknown" ? "there" : d.contact) +
-    ",\n\n" +
-    (d.hiring
-      ? "I saw " + d.company + " is growing its sales ops team. "
-      : "How does your team at " + d.company + " prioritise inbound leads? ") +
-    "LeadPilot helps reps spot promising accounts and review the evidence before reaching out.\n\nWould you be open to a 15-minute walkthrough next week?";
-  return {
-    ...d,
-    source,
-    evidence,
-    draft,
-    id: crypto.randomUUID(),
-    score: evidence.reduce((a, e) => a + e.points, 0),
-    approved: false,
-  };
-}
-function parse(raw, source) {
-  const { data, errors, meta } = Papa.parse(raw, {
-    header: true,
-    skipEmptyLines: true,
-  });
-  if (
-    errors.length ||
-    (live
-      ? !meta.fields.some((k) =>
-          ["company", "company name"].includes(k.toLowerCase().trim()),
-        ) || !!meta.renamedHeaders
-      : meta.fields.slice().sort().join() != fields.slice().sort().join()) ||
-    !data.length ||
-    data.length > 500
-  )
-    throw Error("Use the sample headers and 1–500 valid rows.");
-  return data.map((d, i) => {
-    try {
-      if (live) {
-        const values = Object.fromEntries(
-          Object.entries(d).map(([k, v]) => [
-            k.trim().toLowerCase(),
-            String(v).trim(),
-          ]),
-        );
-        d = Object.fromEntries(fields.map((k) => [k, values[k] || ""]));
-        d.contact ||= [values["first name"], values["last name"]]
-          .filter(Boolean)
-          .join(" ");
-        d.company ||= values["company name"];
-        d.role ||= values["job title"] || values.title;
-        d.staff ||= values.employees || values["number of employees"];
-        d.email = values.email || "";
-        d.website = values.website || values["website url"] || "";
-      }
-      const row = score(d, source);
-      // Attach saved evidence only to the exact offline example.
-      if (
-        !live &&
-        demo &&
-        source === "CSV" &&
-        fields.every((field) => String(row[field]) === delhiveryInput[field])
-      )
-        return replay();
-      return row;
-    } catch (e) {
-      throw Error("Row " + (i + 2) + ": " + e.message);
-    }
-  });
-}
-async function api(path = "", method = "GET", body?, raw = false) {
-  const r = await fetch("/api/" + (raw ? "import" : "leads" + path), {
-    method,
-    headers: { "Content-Type": raw ? "text/csv" : "application/json" },
-    body: raw ? body : JSON.stringify(body),
-  });
-  const v = await r.json();
-  if (!r.ok)
-    throw Error(
-      typeof v.detail === "string" ? v.detail : "Check all input fields.",
-    );
-  return v;
-}
-const tier = (n) =>
-  n >= 70 ? "Good fit" : n >= 40 ? "Possible fit" : "Low fit";
 function ApprovedCopy({ lead }) {
   try {
     const m = verified(lead);
@@ -225,118 +63,12 @@ function ApprovedCopy({ lead }) {
     return null;
   }
 }
-const delhiveryInput = Papa.parse(csv, { header: true, skipEmptyLines: true })
-  .data[0];
-function replay() {
-  const quoteUrl = "https://www.delhivery.com/careers";
-  return {
-    ...score(delhiveryInput, "Replay"),
-    prediction: "Logistics",
-    quote: "international freight solutions",
-    quoteUrl,
-    facts: {
-      url: "https://www.delhivery.com/",
-      checkedAt: "2026-12-16",
-      description:
-        "Delhivery, India's largest integrated logistics provider, express parcel, freight, warehousing, cross-border shipping, courier & supply chain for B2B, D2C & personal use.",
-      sources: [
-        {
-          kind: "About",
-          title: "About Us | Delhivery | Integrated logistics",
-          url: "https://www.delhivery.com/about-us",
-        },
-        {
-          kind: "Careers",
-          title: "Build Your Career with Delhivery",
-          url: quoteUrl,
-          excerpt:
-            "At Delhivery, we're redefining global shipping and logistics through innovation and dedication. We offer a dynamic work environment where your ideas can make a real impact. Join our team to grow professionally, tackle exciting challenges, and contribute to cost-effective international freight solutions. Your future in logistics starts here.",
-        },
-      ],
-    },
-    draft: `When a new international freight enquiry comes in at Delhivery, what helps your team decide who to call first — the shipment size or the destination country?
-
-LeadPilot checks each prospect’s website against your sales criteria and shows reps what looks promising and what they still need to ask.
-
-Would you like to see a sample review for a prospective shipper?`,
-  };
-}
-function initialRows() {
-  const saved = JSON.parse(localStorage.getItem(storage) || "null");
-  if (!saved) return [replay()];
-  // Upgrade only untouched starter queues. Preserve edits and synced workspaces.
-  if (!localStorage.getItem("leadpilot-sync-v1") && saved.length === 6) {
-    const samples = parse(legacyCsv, "Sample");
-    if (
-      saved.every(
-        (row, i) =>
-          JSON.stringify(row) === JSON.stringify({ ...samples[i], id: row.id }),
-      )
-    )
-      return [replay()];
-  }
-  return saved;
-}
 function Root() {
   const [session, enter] = useState(null);
   return (
     <App key={session?.handle || "guest"} session={session} enter={enter} />
   );
 }
-function CrmReplay() {
-  const panel = useRef<HTMLDialogElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const update = () => {
-      const el = panel.current;
-      if (!el) return;
-      if (location.hash === "#crm" && !el.open) el.showModal();
-      if (location.hash !== "#crm" && el.open) el.close();
-    };
-    update();
-    window.addEventListener("hashchange", update);
-    return () => window.removeEventListener("hashchange", update);
-  }, []);
-  return (
-    <>
-      <button ref={trigger} aria-haspopup="dialog" onClick={() => panel.current.showModal()}>
-        <CheckCircle2 size={17} /> HubSpot &amp; Salesforce
-      </button>
-      <dialog
-        ref={panel}
-        className="crm-proof"
-        aria-labelledby="crm-proof-title"
-        onClose={() => {
-          if (location.hash === "#crm")
-            history.replaceState(history.state, "", location.pathname + location.search);
-          trigger.current?.focus({ preventScroll: true });
-        }}
-      >
-        <div className="crm-proof-head">
-          <strong>Verified live · 16 Dec 2026</strong>
-          <button aria-label="Close CRM walkthrough" onClick={() => panel.current.close()}><X size={18} /></button>
-        </div>
-        <h2 id="crm-proof-title">One test contact, two CRMs</h2>
-        <p>We used the same fictional contact for both tests. This read-only replay shows the saved records and makes no changes to either CRM.</p>
-        <div className="crm-proof-grid">
-          <div>
-            <h3>HubSpot Free</h3>
-            <p>From Lead activity, we chose <b>Send to HubSpot</b>, reviewed the fields and selected <b>Create contact</b>.</p>
-            <figure><img src={hubspotImage} width="246" height="126" alt="HubSpot Contacts showing Test LeadPilot in the CRM Test role" /></figure>
-            <p><b>1 contact found.</b> We matched the email, name, company and role, then revoked the test key.</p>
-          </div>
-          <div>
-            <h3>Salesforce Developer Edition</h3>
-            <p>LeadPilot checked permission to create leads, then sent the test record to a Trailhead playground through the live API.</p>
-            <figure><img src={salesforceImage} width="322" height="165" alt="Salesforce lead Test LeadPilot with the CRM Test title and test company" /></figure>
-            <p><b>0 → 1 matching lead.</b> We read back the first name, last name, email, company, title and city. All six matched.</p>
-          </div>
-        </div>
-      </dialog>
-    </>
-  );
-}
-
 function App({ session, enter }) {
   const [rows, set] = useState<any[]>(() => {
     try {
@@ -394,7 +126,7 @@ function App({ session, enter }) {
       const token = gmailToken.current;
       if (!token) throw Error("Connect Gmail first.");
       await checkCurrent(lead);
-      await deliver(lead, token);
+      await deliver(lead, token, fetch, session);
       updateRow(
         record({ ...lead, sent: new Date().toISOString() }, "Sent via Gmail"),
       );
@@ -991,120 +723,13 @@ function App({ session, enter }) {
               </section>
               {lead.researchError && <p role="alert">{lead.researchError}</p>}
               {(live || isReplay) && (
-                <div className="research">
-                  <section>
-                    <h3>
-                      <Globe />
-                      {lead.facts ? "Company research" : "Website research"}
-                    </h3>
-                    <div className="grow" />
-                    {isReplay ? (
-                      <small>Saved research</small>
-                    ) : (
-                      <button
-                        disabled={
-                          busy ||
-                          editing ||
-                          lead.approved ||
-                          !!lead.parentId ||
-                          lead.source === "Sample"
-                        }
-                        onClick={() => openForm(lead)}
-                      >
-                        {lead.facts ? "Research again" : "Research lead"}
-                      </button>
-                    )}
-                  </section>
-                  {lead.facts ? (
-                    <>
-                      <p>{lead.facts.description || lead.facts.title}</p>
-                      <a href={lead.facts.url} target="_blank" rel="noreferrer">
-                        {new URL(lead.facts.url).hostname}
-                      </a>{" "}
-                      ·{" "}
-                      {isReplay
-                        ? "16 Dec 2026"
-                        : new Date(lead.facts.checkedAt).toLocaleDateString()}
-                      <p>
-                        {lead.prediction === "Unknown"
-                          ? "Industry unclear. Using supplied industry."
-                          : "Inferred industry: " + lead.prediction + ". "}
-                        {lead.facts.enrichment
-                          ? "Missing fields earn no points."
-                          : "Other factors come from lead details."}
-                      </p>
-                      {Object.entries(lead.facts.enrichment || {}).map(
-                        ([k, v]: any) => (
-                          <p key={k}>
-                            <b>
-                              {k === "person"
-                                ? "Leadership"
-                                : k === "staff"
-                                  ? "Team size"
-                                  : "Location"}{" "}
-                              ·{" "}
-                            </b>
-                            {v.line}{" "}
-                            <a href={v.url} target="_blank" rel="noreferrer">
-                              Check source
-                            </a>
-                          </p>
-                        ),
-                      )}
-                      {lead.facts.directory && (
-                        <p>
-                          Wikidata · {lead.facts.directory}. Check current
-                          details before outreach.
-                        </p>
-                      )}
-                      {lead.facts.excerpt && (
-                        <details>
-                          <summary>Homepage highlights</summary>
-                          <p>{lead.facts.excerpt}</p>
-                        </details>
-                      )}
-                      {lead.facts.sources?.map((src) => (
-                        <details
-                          key={src.url}
-                          open={isReplay && src.url === lead.quoteUrl}
-                        >
-                          <summary>
-                            {src.kind} ·{" "}
-                            {src.title || new URL(src.url).pathname}
-                          </summary>
-                          {src.excerpt && <p>{src.excerpt}</p>}
-                          <a href={src.url} target="_blank" rel="noreferrer">
-                            Read original page
-                          </a>
-                        </details>
-                      ))}
-                      {lead.quote && (
-                        <p>
-                          Draft evidence ·{" "}
-                          <a
-                            href={lead.quoteUrl || lead.facts.url}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            “{lead.quote}”
-                          </a>
-                        </p>
-                      )}
-                      {lead.engine === "template" && !lead.parentId && (
-                        <p>
-                          AI draft unavailable or unverified. Review the
-                          template below.
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <p>
-                      {lead.source === "Sample"
-                        ? "Fictional lead. Use Add lead to research a real company."
-                        : "Add a website to check the company and personalise this draft."}
-                    </p>
-                  )}
-                </div>
+                <Research
+                  lead={lead}
+                  isReplay={isReplay}
+                  busy={busy}
+                  editing={editing}
+                  openForm={openForm}
+                />
               )}
               <section className="line">
                 <h3>Score breakdown</h3>
@@ -1329,7 +954,8 @@ function App({ session, enter }) {
                     )}
                     {!session && (
                       <p className="replay-note">
-                        Sign in to connect a private sender for scheduled mail.
+                        Sign in for direct or scheduled sending. Guests can open
+                        an approved draft in Gmail.
                       </p>
                     )}
                     <GmailHandoff
@@ -1340,14 +966,16 @@ function App({ session, enter }) {
                       update={updateRow}
                       disabled={busy}
                     />
-                    <button
-                      disabled={busy || !!lead.handedOff}
-                      className="primary mail"
-                      onClick={preview}
-                    >
-                      <Send />
-                      Review &amp; send with Gmail
-                    </button>
+                    {session && (
+                      <button
+                        disabled={busy || !!lead.handedOff}
+                        className="primary mail"
+                        onClick={preview}
+                      >
+                        <Send />
+                        Review &amp; send with Gmail
+                      </button>
+                    )}
                   </>
                 )}
               {live && !isReplay && (

@@ -1,7 +1,7 @@
 *
 !requirements.txt
-!app.py
-!agent.py
+!api/
+!api/*.py
 !rules.json
 !sample.csv
 !LeadPilot-Demo.html

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import worker, { domain, extract, research } from "./worker.mjs";
-import { model, backup } from "./generate.mjs";
+import worker, { domain, extract, research } from "../worker/worker.mjs";
+import { model, backup } from "../worker/generate.mjs";
 const data = {
   company: "Acme",
   website: "www.acme.com",
@@ -102,9 +102,9 @@ test("rejects invalid payloads, cross-origin requests and exhausted limits", asy
   );
 });
 
-import { pageInfo } from "./research.mjs";
-import { deliver, rawMail, message, verified } from "./gmail.mjs";
-import { newCode, sync } from "./sync.mjs";
+import { pageInfo } from "../worker/research.mjs";
+import { deliver, rawMail, message, verified } from "../shared/gmail.mjs";
+import { newCode, sync } from "../shared/sync.mjs";
 test("extracts useful same-origin pages and excludes unrelated links and scripts", () => {
   const info = pageInfo(
     '<script>secret</script><p>We move refrigerated goods across India safely.</p><a href="/company/contact">Contact</a><a href="/aboutus.html?from=menu">About</a><a href="https://other.com/jobs">Jobs</a><a href="/services">Services</a>',
@@ -170,23 +170,36 @@ test("message is encoded for exactly one recipient, with unicode intact", () => 
 });
 test("mock Gmail transport receives a token only after one-time reservation", async () => {
   const calls = [];
-  await deliver(approved, "fake", async (url, opts) => {
-    calls.push({ url, opts });
-    return new Response("{}");
-  });
+  const session = { handle: newCode(), code: newCode(), revision: 1 };
+  await deliver(
+    approved,
+    "fake",
+    async (url, opts) => {
+      calls.push({ url, opts });
+      return new Response("{}");
+    },
+    session,
+  );
   assert.equal(calls.length, 2);
   assert.equal(calls[0].url, "/api/dispatch");
-  assert.equal(calls[0].opts.headers.Authorization, undefined);
+  assert.match(calls[0].opts.headers.Authorization, /^Bearer [a-f0-9]{64}$/);
+  assert.equal(calls[1].opts.headers.Authorization, "Bearer fake");
+  assert.equal(calls[1].opts.headers["X-Account"], undefined);
   assert.equal(
     calls[1].url,
     "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
   );
   let attempts = 0;
   await assert.rejects(
-    deliver(approved, "fake", async () => {
-      attempts++;
-      return new Response("{}", { status: 409 });
-    }),
+    deliver(
+      approved,
+      "fake",
+      async () => {
+        attempts++;
+        return new Response("{}", { status: 409 });
+      },
+      session,
+    ),
     /already/,
   );
   assert.equal(attempts, 1);
@@ -211,10 +224,16 @@ test("sync encrypts messages and authenticates both payload and revision", async
 
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { credentials } from "./sync.mjs";
-import { composeURL } from "./gmail.mjs";
-import { metrics, followup, record, crmRows, hubspot } from "./pipeline.mjs";
-import { signals } from "./research.mjs";
+import { credentials } from "../shared/sync.mjs";
+import { composeURL } from "../shared/gmail.mjs";
+import {
+  metrics,
+  followup,
+  record,
+  crmRows,
+  hubspot,
+} from "../shared/pipeline.mjs";
+import { signals } from "../worker/research.mjs";
 
 test("account sign-in uses encrypted D1 records, rejects wrong secrets and stale writes, and deletes only its own vault", async (t) => {
   const db = new DatabaseSync(":memory:");
@@ -365,9 +384,9 @@ test("HubSpot sends only listed contact fields to the fixed destination and neve
   assert.equal((await hubspot(req, {})).status, 422);
 });
 
-import { hash, queue, seal } from "./queue.mjs";
-import { salesforce } from "./pipeline.mjs";
-import { matchEntity } from "./directory.mjs";
+import { hash, queue, seal } from "../shared/queue.mjs";
+import { salesforce } from "../shared/pipeline.mjs";
+import { matchEntity } from "../worker/directory.mjs";
 test("scheduled delivery requires pairing, binds approval and time, isolates senders and claims only once", async () => {
   const db = new DatabaseSync(":memory:");
   db.exec(readFileSync("schema.sql", "utf8"));
@@ -594,11 +613,18 @@ test("Salesforce Trailhead accepts a partitioned My Domain without following red
   const req = new Request("https://app.example/api/salesforce", {
     headers: { Authorization: "Bearer fixture-token-only" },
   });
-  const res = await salesforce(req, { instance, check: true }, async (url, opt) => {
-    assert.equal(url, "https://" + instance + "/services/data/v64.0/sobjects/Lead/describe");
-    assert.equal(opt.redirect, "error");
-    assert.equal(opt.method, "GET");
-    return Response.json({ createable: true });
-  });
+  const res = await salesforce(
+    req,
+    { instance, check: true },
+    async (url, opt) => {
+      assert.equal(
+        url,
+        "https://" + instance + "/services/data/v64.0/sobjects/Lead/describe",
+      );
+      assert.equal(opt.redirect, "error");
+      assert.equal(opt.method, "GET");
+      return Response.json({ createable: true });
+    },
+  );
   assert.equal(res.status, 200);
 });

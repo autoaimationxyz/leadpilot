@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from agent import Lead, qualify, research
+from .qualification import Lead, qualify, research
 
 app = FastAPI(title="LeadPilot")
 

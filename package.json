@@ -3,7 +3,10 @@
   "scripts": {
     "build": "node build.mjs",
     "build:worker": "node build.mjs --worker",
-    "deploy": "npm run build:worker && wrangler deploy"
+    "deploy": "npm run build:worker && wrangler deploy",
+    "eval": "node evals/run.mjs",
+    "eval:live": "node evals/live.mjs",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "esbuild": "^0.25.12",

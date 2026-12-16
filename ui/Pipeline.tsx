@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from "react";
 import Papa from "papaparse";
-import { record, crmRows, followup, metrics } from "./pipeline.mjs";
-import { verified, composeURL, validEmail } from "./gmail.mjs";
+import { record, crmRows, followup, metrics } from "../shared/pipeline.mjs";
+import { verified, composeURL, validEmail } from "../shared/gmail.mjs";
 function download(name, data, type = "text/csv") {
   const a = document.createElement("a");
   a.download = name;

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Cloud } from "lucide-react";
-import { newCode, sync } from "./sync.mjs";
+import { newCode, sync } from "../shared/sync.mjs";
 const key = "leadpilot-sync-v1";
 export function Sync({ rows, replace, disabled }) {
   const [state, show] = useState("Cloud sync"),

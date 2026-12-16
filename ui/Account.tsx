@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect } from "react";
-import { credentials, sync } from "./sync.mjs";
+import { credentials, sync } from "../shared/sync.mjs";
 
 export function Account({ session, enter, rows, disabled }) {
   const dialog = useRef(null),
