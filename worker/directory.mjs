@@ -97,7 +97,7 @@ export async function directory(company, url, limited, request = fetch) {
     facts.staff = {
       value: m.staff.amount,
       line:
-        "Wikidata · " + m.staff.amount + " employees (" + m.staff.year + ")",
+        "Wikidata · " + Number(m.staff.amount).toLocaleString("en-US") + " employees (" + m.staff.year + ")",
       url: m.source,
     };
   if (names.length) {

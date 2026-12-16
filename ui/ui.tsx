@@ -631,7 +631,7 @@ function App({ session, enter }) {
                     <Building2 />
                     {lead.industry}
                     <Users />
-                    {lead.staff ?? "Unknown"} staff
+                    {lead.staff == null ? "Unknown" : Number(lead.staff).toLocaleString("en-US")} staff
                     <MapPin />
                     {lead.city}
                   </div>
