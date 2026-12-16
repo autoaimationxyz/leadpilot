@@ -8,7 +8,7 @@ export function b64(bytes) {
 const hex = (bytes) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 export const newCode = () => hex(crypto.getRandomValues(new Uint8Array(32)));
-async function keys(code) {
+export async function keys(code) {
   if (!/^[0-9a-f]{64}$/.test(code))
     throw Error("Enter the complete 64-character sync code.");
   const digest = async (purpose) =>

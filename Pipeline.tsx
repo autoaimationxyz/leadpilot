@@ -46,8 +46,9 @@ export function Overview({ rows, pick, disabled, batch, progress, stop }) {
       <h3>Research queue</h3>
       <p>
         Import a CSV with company and website columns. Research fills missing
-        details from official pages and drafts an email. Keep this tab open. Up
-        to six lookups per minute.
+        details from official pages and may look up company names on Wikidata
+        before drafting an email. Keep this tab open. Up to six lookups per
+        minute.
       </p>
       <section>
         <button
@@ -100,6 +101,8 @@ export function Overview({ rows, pick, disabled, batch, progress, stop }) {
   );
 }
 export function Timeline({ lead, update, insert, disabled }) {
+  const [crm, setCRM] = useState("HubSpot"),
+    sf = crm === "Salesforce";
   const modal = useRef(null),
     [status, note] = useState(""),
     [pending, wait] = useState(false);
@@ -190,7 +193,7 @@ export function Timeline({ lead, update, insert, disabled }) {
           </summary>
           <p>
             Reminders appear in Pipeline. Download a calendar alert for use when
-            the app is closed. No email is sent automatically.
+            the app is closed. Reminders alone never send mail.
           </p>
           <form
             onSubmit={(e) => {
@@ -234,9 +237,20 @@ export function Timeline({ lead, update, insert, disabled }) {
             </button>
           )}
           {validEmail(lead.email || "") && (
-            <button onClick={() => modal.current.showModal()}>
-              Send contact to HubSpot
-            </button>
+            <>
+              {["HubSpot", "Salesforce"].map((name) => (
+                <button
+                  key={name}
+                  onClick={() => {
+                    setCRM(name);
+                    note("");
+                    modal.current.showModal();
+                  }}
+                >
+                  Send to {name}
+                </button>
+              ))}
+            </>
           )}
         </section>
       </fieldset>
@@ -247,11 +261,11 @@ export function Timeline({ lead, update, insert, disabled }) {
         onCancel={(e) => pending && e.preventDefault()}
         onClose={(e) => e.currentTarget.querySelector("form").reset()}
       >
-        <h2>Create HubSpot contact</h2>
+        <h2>{sf ? "Create Salesforce lead" : "Create HubSpot contact"}</h2>
         <p>
           Share {lead.contact}, {lead.email}, company, website, city and role
-          with HubSpot. The Worker forwards your private app token for this
-          request only. Existing contacts are never overwritten.
+          with {crm}. The Worker forwards your token for this request only.
+          Existing contacts are never overwritten.
         </p>
         <form
           onSubmit={async (e) => {
@@ -261,42 +275,79 @@ export function Timeline({ lead, update, insert, disabled }) {
             note("");
             try {
               const [firstname, ...last] = lead.contact.split(" ");
-              const response = await fetch("/api/hubspot", {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  Authorization:
-                    "Bearer " + String(new FormData(form).get("token")).trim(),
+              const check = e.nativeEvent.submitter?.value === "check";
+              const instance = new FormData(form).get("instance");
+              const response = await fetch(
+                sf ? "/api/salesforce" : "/api/hubspot",
+                {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization:
+                      "Bearer " +
+                      String(new FormData(form).get("token")).trim(),
+                  },
+                  body: JSON.stringify(
+                    check
+                      ? { instance, check }
+                      : {
+                          instance,
+                          email: lead.email,
+                          firstname,
+                          lastname: last.join(" "),
+                          company: lead.company,
+                          website: lead.website || "",
+                          jobtitle: lead.role,
+                          city: lead.city,
+                        },
+                  ),
                 },
-                body: JSON.stringify({
-                  email: lead.email,
-                  firstname,
-                  lastname: last.join(" "),
-                  company: lead.company,
-                  website: lead.website || "",
-                  jobtitle: lead.role,
-                  city: lead.city,
-                }),
-              });
+              );
               const out = await response.json();
               note(out.detail);
-              if (response.ok) change({}, "Created HubSpot contact");
+              if (response.ok && !check)
+                change(
+                  {},
+                  sf ? "Created Salesforce lead" : "Created HubSpot contact",
+                );
             } catch {
-              note("Check HubSpot before retrying.");
+              note("Check " + crm + " before retrying.");
             } finally {
               wait(false);
               modal.current.close();
             }
           }}
         >
+          {sf && (
+            <label>
+              My Domain
+              <input
+                name="instance"
+                required
+                placeholder="your-org.my.salesforce.com"
+                autoComplete="off"
+              />
+            </label>
+          )}
           <input
             type="password"
             name="token"
-            placeholder="HubSpot contacts write token"
+            placeholder={
+              sf
+                ? "Salesforce OAuth access token"
+                : "HubSpot contacts write key"
+            }
             autoComplete="off"
             required
           />
-          <button disabled={pending}>Create contact</button>
+          <button disabled={pending}>
+            {sf ? "Create lead" : "Create contact"}
+          </button>
+          {sf && (
+            <button disabled={pending} value="check">
+              Check access only
+            </button>
+          )}
           <button
             type="button"
             disabled={pending}

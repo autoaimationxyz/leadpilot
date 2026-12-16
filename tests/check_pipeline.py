@@ -67,7 +67,7 @@ with sync_playwright() as pw:
     with page.expect_download() as dl:
         click("Download calendar alert")
     assert "BEGIN:VALARM" in dl.value.path().read_text()
-    page.locator(".overview summary").click()
+    page.locator('.overview summary:has-text("Pipeline")').click()
     expect(page.locator(".figures")).to_contain_text("50.0%")
     page.locator(".recipient input").fill("qa@example.invalid")
     for crm in ["Salesforce", "HubSpot"]:

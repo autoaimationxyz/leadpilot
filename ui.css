@@ -787,3 +787,31 @@ button.sync {
     padding: 14px;
   }
 }
+.overview li {
+  margin: 8px 0;
+}
+.overview li a {
+  display: inline;
+  color: #21469a;
+}
+.handoff summary {
+  color: #21469a;
+  font-weight: 650;
+  cursor: pointer;
+}
+.handoff input {
+  max-width: 100%;
+  min-width: 0;
+}
+
+footer {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: #52647e;
+  margin: 24px 0;
+}
+footer a {
+  color: #21469a;
+}

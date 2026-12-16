@@ -364,3 +364,225 @@ test("HubSpot sends only listed contact fields to the fixed destination and neve
   assert.equal(result.status, 201);
   assert.equal((await hubspot(req, {})).status, 422);
 });
+
+import { hash, queue, seal } from "./queue.mjs";
+import { salesforce } from "./pipeline.mjs";
+import { matchEntity } from "./directory.mjs";
+test("scheduled delivery requires pairing, binds approval and time, isolates senders and claims only once", async () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync("schema.sql", "utf8"));
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          const q = db.prepare(sql);
+          return {
+            first: () => q.get(...args),
+            all: () => ({ results: q.all(...args) }),
+            run: () => ({ meta: q.run(...args) }),
+          };
+        },
+      };
+    },
+  };
+  const owner = newCode(),
+    access = newCode(),
+    secret = newCode(),
+    now = Date.now(),
+    due = now + 300000;
+  db.prepare(
+    "INSERT INTO accounts(handle,verifier,revision,payload) VALUES(?,?,1,?)",
+  ).run(owner, await hash("Bearer " + access), "fixture");
+  const call = (action, body = {}, key = access, time = now) =>
+    queue(
+      new Request("https://app.example/api/queue", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + key,
+          "X-Account": owner,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ action, ...body }),
+      }),
+      { DB },
+      (stream) => new Response(stream).text(),
+      time,
+    );
+  const job = async (id = newCode()) => ({
+    id,
+    due,
+    revision: 1,
+    payload: await seal(secret, id, due, message(approved)),
+  });
+  const first = await job();
+  assert.equal((await call("schedule", first)).status, 409);
+  assert.equal(
+    (
+      await call("pair", {
+        salt: newCode(),
+        fingerprint: await hash("sender:" + secret),
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await call("hello", {}, secret)).status, 200);
+  assert.equal((await call("schedule", { ...first, revision: 2 })).status, 409);
+  assert.equal((await call("schedule", first)).status, 200);
+  assert.equal((await call("schedule", first)).status, 409);
+  assert.equal((await call("poll", {}, newCode(), due)).status, 401);
+  assert.equal((await call("status", {}, secret)).status, 401);
+  assert.equal((await (await call("poll", {}, secret)).json()).job, null);
+  assert.doesNotMatch(
+    db.prepare("SELECT payload FROM outbox").get().payload,
+    /example|Café/,
+  );
+  const claims = await Promise.all(
+    [1, 2].map(
+      async () => (await (await call("poll", {}, secret, due)).json()).job,
+    ),
+  );
+  assert.deepEqual(claims.filter(Boolean), [
+    { id: first.id, ...message(approved) },
+  ]);
+  assert.equal((await call("cancel", first)).status, 409);
+  assert.equal(
+    (await call("complete", { id: first.id, result: "sent" }, secret, due))
+      .status,
+    200,
+  );
+  const second = await job();
+  await call("schedule", second);
+  assert.equal((await call("cancel", second)).status, 200);
+  assert.equal((await (await call("poll", {}, secret, due)).json()).job, null);
+  const third = await job();
+  await call("schedule", third);
+  const status = await (await call("status", {}, access, due + 3700000)).json();
+  assert.deepEqual(status.jobs.map((j) => j.state).sort(), [
+    "cancelled",
+    "expired",
+    "sent",
+  ]);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) n FROM outbox WHERE payload IS NOT NULL").get()
+      .n,
+    0,
+  );
+  db.prepare("DELETE FROM accounts WHERE handle=?").run(owner);
+  assert.equal((await call("poll", {}, secret)).status, 401);
+  db.close();
+});
+test("Salesforce checks access without writing and limits writes to a My Domain Lead endpoint", async () => {
+  const req = new Request("https://app.example/api/salesforce", {
+    headers: { Authorization: "Bearer fixture-token-only" },
+  });
+  const contact = {
+    ...data,
+    instance: "demo.my.salesforce.com",
+    firstname: "A",
+    lastname: "Sample",
+    email: "qa@example.invalid",
+    jobtitle: "Sales",
+    notes: "secret",
+  };
+  for (const instance of [
+    "demo.my.salesforce.com.example.org",
+    "localhost",
+    "user@demo.my.salesforce.com",
+    "demo.my.salesforce.com/other",
+  ])
+    assert.equal(
+      (await salesforce(req, { ...contact, instance }, () => assert.fail()))
+        .status,
+      422,
+    );
+  assert.equal(
+    (
+      await salesforce(
+        req,
+        { instance: contact.instance, check: true },
+        async (url, opt) => {
+          assert.equal(opt.method, "GET");
+          assert.equal(opt.body, undefined);
+          return Response.json({ createable: true });
+        },
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await salesforce(req, contact, async (url, opt) => {
+        assert.equal(
+          url,
+          "https://demo.my.salesforce.com/services/data/v64.0/sobjects/Lead/",
+        );
+        assert.equal(opt.redirect, "error");
+        assert.doesNotMatch(opt.body, /secret/);
+        return Response.json({ id: "fixture", success: true });
+      })
+    ).status,
+    201,
+  );
+});
+test("additional enrichment requires a unique matching official domain and excludes former CEOs", () => {
+  const item = {
+    id: "Q12",
+    claims: {
+      P856: [{ mainsnak: { datavalue: { value: "https://www.acme.com/" } } }],
+      P169: [
+        {
+          qualifiers: { P582: [{}] },
+          mainsnak: { datavalue: { value: { id: "Q10" } } },
+        },
+        { mainsnak: { datavalue: { value: { id: "Q13" } } } },
+      ],
+    },
+  };
+  assert.equal(matchEntity([item], "https://acme.com").person, "Q13");
+  assert.equal(matchEntity([item], "https://acme.org"), undefined);
+  assert.equal(matchEntity([item, item], "https://acme.com"), undefined);
+});
+
+import { runInNewContext } from "node:vm";
+test("personal sender respects quota and reports uncertain results without retrying", () => {
+  const code = readFileSync("Sender.gs", "utf8");
+  for (const quota of [0, 1]) {
+    const calls = [],
+      sent = [];
+    const sandbox = {
+      LockService: {
+        getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }),
+      },
+      PropertiesService: {
+        getScriptProperties: () => ({ getProperty: () => newCode() }),
+      },
+      MailApp: {
+        getRemainingDailyQuota: () => quota,
+        sendEmail: (...args) => {
+          sent.push(args);
+          throw Error("uncertain");
+        },
+      },
+      UrlFetchApp: {
+        fetch: (url, opts) => {
+          const payload = JSON.parse(opts.payload);
+          calls.push(payload);
+          return {
+            getResponseCode: () => 200,
+            getContentText: () =>
+              JSON.stringify({ job: { id: "fixture", ...message(approved) } }),
+          };
+        },
+      },
+    };
+    runInNewContext(code, sandbox);
+    if (!quota) {
+      sandbox.runLeadPilot();
+      assert.equal(calls.length, 0);
+    } else {
+      assert.throws(() => sandbox.runLeadPilot(), /uncertain/);
+      assert.equal(sent.length, 1);
+      assert.equal(calls[1].result, "uncertain");
+    }
+  }
+});

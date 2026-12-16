@@ -1,4 +1,7 @@
-import { hubspot } from "./pipeline.mjs";
+import { policy } from "./policy.mjs";
+import { directory } from "./directory.mjs";
+import { queue } from "./queue.mjs";
+import { hubspot, salesforce } from "./pipeline.mjs";
 import { vault } from "./vault.mjs";
 import { deeper } from "./research.mjs";
 import { generate, model, backup } from "./generate.mjs";
@@ -164,6 +167,22 @@ export async function research(data, ai) {
     invalid("Check lead details.");
   const facts = await inspect(domain(data.website), company);
   const enriched = facts.enrichment;
+  if (
+    data.directory === true &&
+    ((staff === null && !enriched.staff) ||
+      (city === "Unknown" && !enriched.city) ||
+      (data.findContact && !enriched.person))
+  ) {
+    try {
+      const extra = await directory(company, facts.url, limited);
+      for (const [key, value] of Object.entries(extra)) enriched[key] ??= value;
+      facts.directory = Object.keys(extra).length
+        ? "matched"
+        : "no matching details";
+    } catch {
+      facts.directory = "unavailable";
+    }
+  }
   if (role === "Unknown" && data.findContact && enriched.person)
     role = enriched.person.role;
   if (city === "Unknown" && enriched.city) city = enriched.city.value;
@@ -205,7 +224,11 @@ export async function research(data, ai) {
       field === "industry" && prediction !== "Unknown"
         ? "Website inference"
         : values[field] !== data[field]
-          ? "Company website"
+          ? enriched[field === "role" ? "person" : field]?.url?.startsWith(
+              "https://www.wikidata.org/",
+            )
+            ? "Wikidata"
+            : "Company website"
           : values[field] === null || values[field] === "Unknown"
             ? "Unknown"
             : "Lead input",
@@ -236,6 +259,8 @@ export async function research(data, ai) {
 export default {
   async fetch(req, env = {}) {
     const url = new URL(req.url);
+    if (["/privacy", "/terms"].includes(url.pathname) && req.method === "GET")
+      return policy(url.pathname);
     if (url.pathname === "/" && ["GET", "HEAD"].includes(req.method))
       return new Response(req.method === "HEAD" ? null : APP_HTML, {
         headers: {
@@ -248,10 +273,24 @@ export default {
     if (url.pathname === "/api/health")
       return Response.json({
         status: "ok",
-        version: 4,
+        version: 5,
         storage: env.DB ? "D1" : "local",
         engine: env.AI ? model : "naive-bayes",
       });
+    if (url.pathname === "/api/queue") {
+      try {
+        return await queue(req, env, limited);
+      } catch (e) {
+        return Response.json(
+          {
+            detail: e.status
+              ? e.message
+              : "Cannot confirm queue status. Refresh before retrying.",
+          },
+          { status: e.status || 503 },
+        );
+      }
+    }
     if (["/api/workspace", "/api/account"].includes(url.pathname)) {
       try {
         return await vault(req, env, limited);
@@ -267,9 +306,12 @@ export default {
       }
     }
     if (
-      !["/api/qualify", "/api/dispatch", "/api/hubspot"].includes(
-        url.pathname,
-      ) ||
+      ![
+        "/api/qualify",
+        "/api/dispatch",
+        "/api/hubspot",
+        "/api/salesforce",
+      ].includes(url.pathname) ||
       req.method !== "POST"
     )
       return new Response("Not found", { status: 404 });
@@ -296,6 +338,8 @@ export default {
         if (e.status) throw e;
         invalid("Invalid JSON.", 400);
       }
+      if (url.pathname === "/api/salesforce")
+        return await salesforce(req, data);
       if (url.pathname === "/api/hubspot") return await hubspot(req, data);
       if (url.pathname === "/api/dispatch") {
         if (!/^[a-f0-9]{64}$/.test(data?.id || "")) invalid("Invalid approval");

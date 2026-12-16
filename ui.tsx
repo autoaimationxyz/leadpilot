@@ -1,3 +1,4 @@
+import { useQueue, Sender, Schedule } from "./Schedule";
 import { Account } from "./Account";
 import { Overview, Timeline, GmailHandoff } from "./Pipeline";
 import { record } from "./pipeline.mjs";
@@ -48,6 +49,7 @@ async function qualifyOnline(row, website) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       company,
+      directory: true,
       findContact:
         !row.email && row.contact === "Unknown" && role === "Unknown",
       role,
@@ -452,6 +454,18 @@ function App({ session, enter }) {
     .sort((a, b) => b.score - a.score);
   const lead = visible.find((l) => l.id === id) || visible[0];
   const isReplay = lead?.source === "Replay";
+  const queue = useQueue(session, set);
+  const job = queue.jobs.find((j) => j.id === lead?.approval?.id);
+  const locked = !!(session && lead?.approval && (!queue.loaded || job));
+  function showLead(key) {
+    if (!leave()) return;
+    pick(key);
+    search("");
+    filterBy("All leads");
+    requestAnimationFrame(() =>
+      document.querySelector("article")?.scrollIntoView(),
+    );
+  }
   function leave() {
     if (sending.current) return false;
     if (editing && draft !== lead?.draft && !confirm("Discard draft changes?"))
@@ -663,7 +677,7 @@ function App({ session, enter }) {
                     confirm(
                       "Research " +
                         queued.length +
-                        " imported websites and generate drafts now? This shares company details and roles with Cloudflare. No email will be sent.",
+                        " imported websites and generate drafts now? This shares company details and roles with Cloudflare and may look up company names on Wikidata. No email will be sent.",
                     )
                   )
                     await batch(
@@ -729,6 +743,15 @@ function App({ session, enter }) {
         )}
         {live && (
           <>
+            {session && (
+              <Sender
+                queue={queue}
+                run={run}
+                disabled={busy || editing}
+                pick={showLead}
+                rows={rows}
+              />
+            )}
             <Overview
               rows={rows}
               disabled={busy || editing}
@@ -971,6 +994,12 @@ function App({ session, enter }) {
                           </p>
                         ),
                       )}
+                      {lead.facts.directory && (
+                        <p>
+                          Wikidata · {lead.facts.directory}. Check current
+                          details before outreach.
+                        </p>
+                      )}
                       {lead.facts.excerpt && (
                         <details>
                           <summary>Homepage highlights</summary>
@@ -1153,6 +1182,30 @@ function App({ session, enter }) {
                   {lead.manual ? "Marked sent to" : "Sent to"} {lead.email} on{" "}
                   {new Date(lead.sent).toLocaleString()}
                 </p>
+              ) : locked ? (
+                <div className="handoff">
+                  <p>
+                    {job
+                      ? "Scheduled mail · " +
+                        job.state +
+                        " · " +
+                        new Date(job.due).toLocaleString()
+                      : "Checking schedule. Refresh sender if this persists."}
+                  </p>
+                  {job?.state === "queued" && (
+                    <p>
+                      Cancel under Scheduled mail before editing or sending
+                      another copy.
+                    </p>
+                  )}
+                  {["claimed", "uncertain"].includes(job?.state) && (
+                    <p>
+                      Check the sending account before retrying. This message
+                      will not be sent again automatically.
+                    </p>
+                  )}
+                  <button onClick={queue.refresh}>Refresh delivery</button>
+                </div>
               ) : (
                 <section className="actions">
                   <span>
@@ -1204,8 +1257,24 @@ function App({ session, enter }) {
                 lead.approved &&
                 lead.approval &&
                 !editing &&
-                !lead.sent && (
+                !lead.sent &&
+                !locked && (
                   <>
+                    {session && !lead.handedOff && (
+                      <Schedule
+                        key={"schedule" + lead.approval.id}
+                        queue={queue}
+                        run={run}
+                        checkCurrent={checkCurrent}
+                        lead={lead}
+                        disabled={busy}
+                      />
+                    )}
+                    {!session && (
+                      <p className="replay-note">
+                        Sign in to connect a private sender for scheduled mail.
+                      </p>
+                    )}
                     <GmailHandoff
                       key={lead.approval.id}
                       checkCurrent={checkCurrent}
@@ -1236,6 +1305,20 @@ function App({ session, enter }) {
             </article>
           )}
         </div>
+        {live && (
+          <footer>
+            <span>
+              LeadPilot · Review company research and approve personalised
+              outreach.
+            </span>
+            <a href="/privacy" target="_blank" rel="noreferrer">
+              Privacy
+            </a>
+            <a href="/terms" target="_blank" rel="noreferrer">
+              Terms
+            </a>
+          </footer>
+        )}
       </main>
       {live && (
         <dialog
@@ -1349,7 +1432,8 @@ function App({ session, enter }) {
                 {target
                   ? "This replaces the current draft and recalculates the score. "
                   : "Only company is required. Add a website to look for industry, staff, location and a named leader. Leave contact and role blank to discover both. "}
-                Research sends company details and role to Cloudflare. Research
+                Research sends company details and role to Cloudflare. Missing
+                fields may trigger a Wikidata lookup by company name. Research
                 does not submit your contact name or email. Review inferred
                 details before outreach.
               </p>

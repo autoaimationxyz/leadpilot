@@ -143,3 +143,86 @@ export async function hubspot(req, data, request = fetch) {
     return json("Connection failed. Check HubSpot before retrying.", 502);
   }
 }
+
+export async function salesforce(req, data, request = fetch) {
+  const auth = req.headers.get("Authorization") || "";
+  const json = (detail, status) =>
+    Response.json(
+      { detail },
+      { status, headers: { "Cache-Control": "no-store" } },
+    );
+  const host = String(data?.instance || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https:\/\//, "")
+    .replace(/\/$/, "");
+  if (
+    !/^[a-z0-9][a-z0-9-]{0,110}(?:\.sandbox)?\.my\.salesforce\.com$/.test(
+      host,
+    ) ||
+    !/^Bearer [a-zA-Z0-9._!~+\/=-]{16,2048}$/.test(auth)
+  )
+    return json("Enter a Salesforce My Domain host and access token.", 422);
+  const check = data.check === true;
+  const details = {
+    Company: data.company,
+    LastName: data.lastname || data.firstname,
+    FirstName: data.lastname ? data.firstname : "",
+    Email: data.email,
+    City: data.city,
+    Title: data.jobtitle,
+    Website: data.website,
+  };
+  if (
+    !check &&
+    (!details.Company ||
+      !details.LastName ||
+      details.LastName === "Unknown" ||
+      !/^\S+@\S+\.\S+$/.test(details.Email) ||
+      Object.values(details).some(
+        (v) => typeof v !== "string" || v.length > 255 || /[\r\n]/.test(v),
+      ))
+  )
+    return json(
+      "Salesforce requires a company, a contact name and an email.",
+      422,
+    );
+  const body = Object.fromEntries(
+    Object.entries(details).filter(([, v]) => v && v !== "Unknown"),
+  );
+  try {
+    const r = await request(
+      "https://" +
+        host +
+        "/services/data/v64.0/sobjects/Lead/" +
+        (check ? "describe" : ""),
+      {
+        method: check ? "GET" : "POST",
+        headers: { "Content-Type": "application/json", Authorization: auth },
+        body: check ? undefined : JSON.stringify(body),
+        redirect: "error",
+        signal: AbortSignal.timeout(12000),
+      },
+    );
+    if (!r.ok)
+      return json(
+        r.status === 401
+          ? "Salesforce rejected the token."
+          : "Salesforce rejected the request. Check Lead access, duplicates and required fields.",
+        422,
+      );
+    const result = await r.json();
+    if (check)
+      return result.createable
+        ? json("Connected. This account can create leads.", 200)
+        : json("Connected without permission to create leads.", 403);
+    return result.success && result.id
+      ? json("Lead created in Salesforce.", 201)
+      : json("Check Salesforce before retrying.", 502);
+  } catch {
+    return json(
+      "Connection failed. Check your Salesforce instance before retrying.",
+      502,
+    );
+  }
+}

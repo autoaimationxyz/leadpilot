@@ -11,6 +11,7 @@ const DB = {
         const q = db.prepare(sql);
         return {
           first: () => q.get(...args),
+          all: () => ({ results: q.all(...args) }),
           run: () => ({ meta: q.run(...args) }),
         };
       },
