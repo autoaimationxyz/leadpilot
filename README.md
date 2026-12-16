@@ -2,7 +2,9 @@
 
 [Try the live demo](https://leadpilot.auto-aimation-xyz.workers.dev/) · [Portfolio case study](https://praneelmohan.pages.dev/leadpilot)
 
-LeadPilot helps a sales rep decide which inbound leads to call first and what to ask. It reads public company pages, shows how five rules add up to a fit score, and drafts an email. The rep can edit the message, approve it for one recipient and send it through Gmail.
+LeadPilot helps a sales rep decide which inbound leads to call first and what to ask. It reads public company pages, shows how five rules add up to a fit score, and drafts an email. The rep can edit the message, approve it for one recipient and send it now or [schedule it for later](#4-schedule-an-approved-email).
+
+Reps can also create a **HubSpot contact** or a **Salesforce lead** from the reviewed record. Both integrations support CSV import and export.
 
 **Try the Delhivery replay.** Open the [live app](https://leadpilot.auto-aimation-xyz.workers.dev/) and select **View replay** if you already have a saved workspace. Read the Careers excerpt, check the 43/100 score, then edit and approve a copy of the email. The replay has no recipient and cannot send mail.
 
@@ -42,16 +44,31 @@ I edited the opening question to ask how the team weighs shipment size against d
 
 The screenshot shows the approved copy in the public replay. It has no recipient, and sending is disabled.
 
+### 4. Schedule an approved email
+
+For a separate test on 16 December 2026, I approved a short test message for a private inbox. I waited for **Account · Saved**, chose **Schedule approved email**, set the local time and selected **Confirm schedule**. LeadPilot reserved the approval once and stored the encrypted message in Cloudflare D1.
+
+A [private Google Apps Script](#personal-scheduled-sender) checks for due mail every five minutes. It can run with the browser closed. To change a queued draft, cancel it before the sender claims it, then review and approve the new copy.
+
+| Scheduled delivery test | Time or result (IST) |
+| --- | --- |
+| Requested send time | 6:12 pm |
+| Sender checked the queue | 6:15:21 pm |
+| Gmail inbox receipt | 6:15:23 pm, 3 minutes 23 seconds after the requested time |
+| Final check | One matching message in the inbox, **Sent via Gmail** in LeadPilot and zero active jobs |
+
+I matched the subject, body and test reference in the receiving inbox. The sender has no inbox access. The five-minute interval explains why delivery can come after the selected time.
+
 ### What I verified
 
 | Check | Result |
 | --- | --- |
-| Live delivery | LeadPilot recorded the send. I matched the subject and message body in the receiving Gmail inbox at 4:53 pm IST. |
+| Send now | LeadPilot recorded the send. I matched the subject and message body in the receiving Gmail inbox at 4:53 pm IST. |
 | Duplicate prevention | A second reservation for the same approval returned HTTP 409. No duplicate email was sent. |
 | Encrypted D1 sync | Save, restore, workspace isolation, stale-write rejection, update and deletion passed with test data. |
 | [Automated tests](https://github.com/autoaimationxyz/leadpilot/actions/runs/49783167155) | 13 Worker tests and 9 Python tests passed. The automated Gmail tests use a simulated transport. |
 
-This run verifies the workflow. It does not establish conversion lift, time saved or deliverability at scale.
+These two live tests verify the delivery workflow. They do not establish conversion lift, time saved or deliverability at scale.
 
 ## Using the live workspace
 
@@ -60,9 +77,15 @@ This run verifies the workflow. It does not establish conversion lift, time save
 - **Enrichment** looks for employee counts, office location and public name/title pairs on official pages. Omit contact, role and email for a leadership match. Check source excerpts before outreach. If the website leaves gaps, the app may send the company name to Wikidata. It uses only one unambiguous entity whose official website domain matches, and excludes end-dated leadership claims and employee counts over two calendar years old. The app does not guess email addresses. Unknown fields score zero.
 - **Lead activity** stores the latest 100 events and notes per lead. Set a reminder in local time, then download the calendar alert for reminders while the tab is closed. A sent message can generate a separate follow-up draft requiring its own approval.
 - **Pipeline & insights** reports leads, research, approvals, sends, replies, wins and conversion. Set stages manually. Conversion counts leads currently marked Won divided by all original leads. Examples and follow-ups are excluded. Manual Gmail confirmations are self-reported.
-- **CRM** supports CSV imports and exports for HubSpot contacts and Salesforce leads. Map any custom columns during import. For a single live write, choose **Send to HubSpot** or **Send to Salesforce** under Lead activity. The Worker forwards only the selected fields and access credential. It does not retain credentials or run background CRM sync.
-  - HubSpot uses a [service key](https://developers.hubspot.com/changelog/service-keys) with `crm.objects.contacts.write` or a compatible existing private app token. Create contact does a real write.
-  - Salesforce uses your My Domain hostname and a short-lived OAuth access token from an API-enabled org. **Check access only** reads Lead permissions without sending contact data. **Create lead** writes a new record. An existing record is never updated. Only use provider accounts you are authorised to manage. CSV exchange remains available without API access.
+
+### HubSpot and Salesforce integrations
+
+LeadPilot supports CSV imports and exports for HubSpot contacts and Salesforce leads. Map any custom columns during import. For a single live write, choose **Send to HubSpot** or **Send to Salesforce** under Lead activity. The Worker forwards only the selected fields and access credential. It does not retain credentials or run background CRM sync.
+
+- HubSpot uses a [service key](https://developers.hubspot.com/changelog/service-keys) with `crm.objects.contacts.write` or a compatible existing private app token. Create contact does a real write.
+- Salesforce uses your My Domain hostname and a short-lived OAuth access token from an API-enabled org. **Check access only** reads Lead permissions without sending contact data. **Create lead** writes a new record. An existing record is never updated. Only use provider accounts you are authorised to manage. CSV exchange remains available without API access.
+
+### Workspace privacy
 
 The browser derives account keys with PBKDF2-SHA256 (600,000 iterations) using the normalized username as part of the salt. The passphrase and decryption key stay in the tab. D1 stores a hashed username, hashed access verifier and revisioned AES-GCM ciphertext. The encrypted snapshot limit is 1.6 MB. Use one editing tab at a time to avoid conflicts. Accounts can be deleted from the Account menu. Guest cloud sync codes still work separately.
 
