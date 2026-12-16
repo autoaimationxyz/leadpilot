@@ -1,0 +1,11 @@
+.venv/
+node_modules/
+*.log
+*.db*
+.env*
+__pycache__/
+.pytest_cache/
+hosted/
+*.zip
+*.png
+.DS_Store

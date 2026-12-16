@@ -1,0 +1,22 @@
+[
+  [
+    "Industry matches the ideal customer",
+    30,
+    "industry",
+    "^(logistics|freight|distribution)$"
+  ],
+  [
+    "Team size in the target range",
+    25,
+    "staff",
+    "^(?:[5-9][0-9]|1[0-9]{2}|2[0-4][0-9]|250)$"
+  ],
+  ["Hiring for sales ops this month", 18, "hiring", "^true$"],
+  [
+    "Decision-making role",
+    13,
+    "role",
+    "\\b(head|vp|founder|director|chief|ceo|coo)\\b"
+  ],
+  ["Target metro", 14, "city", "^(mumbai|bengaluru|delhi)$"]
+]

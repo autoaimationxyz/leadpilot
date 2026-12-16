@@ -1,0 +1,17 @@
+import { build } from "esbuild";
+import fs from "node:fs";
+const js = await build({
+  entryPoints: ["ui.tsx"],
+  bundle: true,
+  minify: true,
+  write: false,
+  loader: { ".csv": "text" },
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const html =
+  '<!doctype html><html lang="en" data-mode="demo"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LeadPilot · Review queue</title><style>' +
+  fs.readFileSync("ui.css", "utf8") +
+  '</style><body><div id="root"></div><script>' +
+  js.outputFiles[0].text +
+  "</script></body></html>";
+fs.writeFileSync("LeadPilot-Demo.html", html);

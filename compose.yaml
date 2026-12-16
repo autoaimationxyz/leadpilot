@@ -1,0 +1,9 @@
+services:
+  leadpilot:
+    build: .
+    ports:
+      - "127.0.0.1:8741:8741"
+    volumes:
+      - leads:/data
+volumes:
+  leads:
