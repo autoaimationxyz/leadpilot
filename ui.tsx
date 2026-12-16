@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import rules from "./rules.json";
 import csv from "./sample.csv";
+import legacyCsv from "./tests/fixtures/legacy.csv";
 const live = document.documentElement.dataset.mode === "live";
 const demo = live || document.documentElement.dataset.mode === "demo";
 async function qualifyOnline(row, website) {
@@ -131,7 +132,16 @@ function parse(raw, source) {
     throw Error("Use the sample headers and 1–500 valid rows.");
   return data.map((d, i) => {
     try {
-      return score(d, source);
+      const row = score(d, source);
+      // Attach saved evidence only to the exact offline example.
+      if (
+        !live &&
+        demo &&
+        source === "CSV" &&
+        fields.every((field) => String(row[field]) === delhiveryInput[field])
+      )
+        return replay();
+      return row;
     } catch (e) {
       throw Error("Row " + (i + 2) + ": " + e.message);
     }
@@ -160,15 +170,8 @@ function ApprovedCopy({ lead }) {
     return null;
   }
 }
-const delhiveryInput = {
-  company: "Delhivery",
-  role: "Head of Sales",
-  contact: "Simulated contact",
-  staff: 75251,
-  city: "Gurugram",
-  industry: "Logistics",
-  hiring: false,
-};
+const delhiveryInput = Papa.parse(csv, { header: true, skipEmptyLines: true })
+  .data[0];
 function replay() {
   const quoteUrl = "https://www.delhivery.com/careers";
   return {
@@ -205,11 +208,10 @@ Would you like to see a sample review for a prospective shipper?`,
 }
 function initialRows() {
   const saved = JSON.parse(localStorage.getItem(storage) || "null");
-  if (!live) return saved || parse(csv, "Sample");
   if (!saved) return [replay()];
   // Upgrade only untouched starter queues. Preserve edits and synced workspaces.
   if (!localStorage.getItem("leadpilot-sync-v1") && saved.length === 6) {
-    const samples = parse(csv, "Sample");
+    const samples = parse(legacyCsv, "Sample");
     if (
       saved.every(
         (row, i) =>
@@ -225,7 +227,7 @@ function App() {
     try {
       return demo ? initialRows() : [];
     } catch {
-      return live ? [replay()] : parse(csv, "Sample");
+      return [replay()];
     }
   });
   const [mailReady, readyMail] = useState(false),
@@ -433,7 +435,7 @@ function App() {
             {live
               ? "Cloudflare Workers AI"
               : demo
-                ? "Interactive demo"
+                ? "Offline demo"
                 : "Local workspace"}
           </span>
           <div className="grow" />
@@ -459,11 +461,11 @@ function App() {
                   confirm(
                     live
                       ? "Replace all leads, including any synced cloud copy, with the Delhivery replay?"
-                      : "Replace all leads with the six sample leads?",
+                      : "Replace all leads with the Delhivery replay?",
                   )
                 ) {
                   edit(false);
-                  set(live ? [replay()] : parse(csv, "Sample"));
+                  set([replay()]);
                   pick(null);
                   filterBy("All leads");
                   search("");
@@ -474,7 +476,6 @@ function App() {
               <RotateCcw /> Reset demo
             </button>
           )}
-          {!live && <span className="avatar">PM</span>}
         </nav>
       </header>
       <main>
@@ -516,7 +517,7 @@ function App() {
             Add lead
           </button>
         </section>
-        {live && (
+        {demo && (
           <section className="intro">
             <div className="grow">
               <h3>
@@ -546,9 +547,11 @@ function App() {
                 View replay
               </button>
             )}
-            <button disabled={busy} onClick={example}>
-              {busy ? "Working…" : "Run fresh research"}
-            </button>
+            {live && (
+              <button disabled={busy} onClick={example}>
+                {busy ? "Working…" : "Run fresh research"}
+              </button>
+            )}
           </section>
         )}
         <section className="stats">
@@ -696,7 +699,7 @@ function App() {
                   {tier(lead.score)}
                 </div>
               </section>
-              {live && (
+              {(live || isReplay) && (
                 <div className="research">
                   <section>
                     <h3>

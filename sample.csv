@@ -1,7 +1,2 @@
 company,contact,role,city,staff,industry,hiring
-Northwind Logistics,Asha,Head of Operations,Pune,120,Logistics,true
-Cobalt Freight,Rohan,VP Sales,Mumbai,240,Freight,false
-Orbit Systems,Meera,Sales Manager,Bengaluru,80,Software,true
-Cedar Supply,Kabir,Founder,Delhi,420,Distribution,false
-Maple Studio,Diya,Director,Jaipur,26,Design,true
-Summit Retail,Arjun,Analyst,Chennai,540,Retail,false
+Delhivery,Simulated contact,Head of Sales,Gurugram,75251,Logistics,false

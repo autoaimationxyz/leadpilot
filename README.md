@@ -101,7 +101,9 @@ curl -H 'Content-Type: application/json' https://leadpilot.auto-aimation-xyz.wor
 
 ## Offline demo
 
-Open **LeadPilot-Demo.html** in Chrome. Select Northwind Logistics, edit the message to Asha, save it, and approve. The demo stores records in browser storage when available. Reset demo replaces those records with the six examples. Use sample data on shared computers.
+Download [LeadPilot-Demo.html](https://github.com/autoaimationxyz/leadpilot/raw/main/LeadPilot-Demo.html) and open it in Chrome. Review the saved Careers excerpt, check the 43/100 score, then edit and approve the email. The replay works offline. Following external source links requires internet access. There is no recipient or send action.
+
+**Sample CSV** downloads the same [Delhivery row](sample.csv) with a simulated contact. Importing it offline adds a fresh copy of the replay. Changing the inputs gives you a new score and a template draft. The browser saves edits locally when storage is available. **Reset demo** replaces all local leads with one fresh replay.
 
 ## Separate local FastAPI and SQLite version
 
@@ -141,7 +143,7 @@ The hosted app, offline demo and local API share the weights in [rules.json](rul
 | Role includes Head, VP, Founder, Director, Chief, CEO or COO | 13 |
 | Mumbai, Bengaluru or Delhi | 14 |
 
-Northwind earns 30 + 25 + 18 + 13. Pune receives no metro points. Rebuild after changing the rules. Offline and local drafts use templates and supplied fields. The synchronous Python workflow uses SQLite. Background workers, PostgreSQL, ClickHouse, R2 and automatic research are outside this prototype.
+Delhivery earns 30 industry points and 13 role points. Rebuild after changing the rules. The local API generates template drafts from supplied fields. The synchronous Python workflow uses SQLite. Background workers, PostgreSQL, ClickHouse, R2 and automatic research are outside this prototype.
 
 ## Development and checks
 
@@ -150,8 +152,8 @@ The React UI is bundled into the single HTML file. With Node 22+ and npm, run `n
 ```sh
 python -m pip install pytest playwright
 python -m pytest -q
-# With Chrome installed and a fresh six-record local server running
+# With Chrome installed and a fresh Delhivery-seeded local server running
 python check_browser.py
 ```
 
-The Python tests cover six labelled cases, draft content, CSV rejection and atomicity, approval conflicts and simulated research. The Chrome check compares the two score lists and exercises offline edits, persistence, CSV import and form entry. Browser checks save their screenshots locally. CI runs the Python suite, Worker tests and both builds on pushes and pull requests.
+The Python tests cover the Delhivery import, six additional scoring cases, draft content, CSV rejection and atomicity, approval conflicts and simulated research. The Chrome check compares the two score lists and exercises offline edits, persistence, CSV import and form entry. Browser checks save their screenshots locally. CI runs the Python suite, Worker tests and both builds on pushes and pull requests.

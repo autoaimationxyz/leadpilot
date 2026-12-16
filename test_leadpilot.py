@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from agent import Lead, qualify
 from app import app
 
-sample = Path("sample.csv").read_text()
+sample = Path("tests/fixtures/legacy.csv").read_text()
 cases = list(csv.DictReader(sample.splitlines()))
 
 
@@ -31,6 +31,13 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("LEAD_DB", str(tmp_path / "test.db"))
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     return TestClient(app)
+
+
+def test_delhivery_import(client):
+    [row] = client.post("/api/import", content=Path("sample.csv").read_bytes()).json()
+    assert row["company"] == "Delhivery" and row["contact"] == "Simulated contact"
+    assert row["score"] == 43
+    assert [e["points"] for e in row["evidence"]] == [30, 0, 0, 13, 0]
 
 
 def test_import(client):
