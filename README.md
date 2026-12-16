@@ -4,7 +4,7 @@
 
 LeadPilot helps a sales rep decide which inbound leads to call first and what to ask. It reads public company pages, shows how five rules add up to a fit score, and drafts an email. The rep can edit the message, approve it for one recipient and send it now or [schedule it for later](#4-schedule-an-approved-email).
 
-**Live CRM checks passed on 16 December 2026.** LeadPilot created one test contact in HubSpot Free and one test lead in a Salesforce Developer Edition playground. I verified both saved records using synthetic data. [See the checks](#hubspot-and-salesforce-integrations).
+**Live CRM checks passed on 16 December 2026.** LeadPilot created one test contact in HubSpot Free and one test lead in a Salesforce Developer Edition playground. I verified both saved records using synthetic data. [View the read-only CRM walkthrough](https://leadpilot.auto-aimation-xyz.workers.dev/#crm) or [see the checks](#hubspot-and-salesforce-integrations).
 
 **Try the Delhivery replay.** Open the [live app](https://leadpilot.auto-aimation-xyz.workers.dev/) and select **View replay** if you already have a saved workspace. Read the Careers excerpt, check the 43/100 score, then edit and approve a copy of the email. The replay has no recipient and cannot send mail.
 

@@ -5,7 +5,7 @@ const js = await build({
   bundle: true,
   minify: true,
   write: false,
-  loader: { ".csv": "text" },
+  loader: { ".csv": "text", ".jpg": "dataurl" },
   define: { "process.env.NODE_ENV": '"production"' },
 });
 const html =
