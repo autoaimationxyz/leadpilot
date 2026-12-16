@@ -6,7 +6,7 @@ LeadPilot helps a sales rep decide which inbound leads to call first and what to
 
 **Try the Delhivery replay.** Open the [live app](https://leadpilot.auto-aimation-xyz.workers.dev/) and select **View replay** if you already have a saved workspace. Read the Careers excerpt, check the 43/100 score, then edit and approve a copy of the email. The replay has no recipient and cannot send mail.
 
-**Run fresh research** creates a separate Delhivery lead with a simulated contact. Website content and AI drafts can change. Only authorised Google test accounts can send.
+**Run fresh research** creates a separate Delhivery lead with a simulated contact. Website content and AI drafts can change. Anyone can open an approved draft in Gmail. Direct API sending is limited to Google test accounts.
 
 ![LeadPilot dashboard showing Delhivery at 43 out of 100 with a simulated Head of Sales contact](docs/images/dashboard.jpg)
 
@@ -53,14 +53,25 @@ The screenshot shows the approved copy in the public replay. It has no recipient
 
 This run verifies the workflow. It does not establish conversion lift, time saved or deliverability at scale.
 
+## Using the live workspace
+
+- **Sign in → Register** creates an individual encrypted workspace. Choose a unique username and a long passphrase. The guest queue stays separate unless you copy it. Wait for **Account · Saved** before leaving. Sign in again after reloading. There is no recovery or reset for a forgotten passphrase.
+- **Pipeline & insights → Research CSV template** provides the batch format. Import a CSV with company and website columns and confirm research. Rows without websites stay manual. Keep the tab open. Stop after a lead, or run the remaining queue later. Errors stay on the affected leads. The queue skips approved, sent and previously researched leads. A lookup replaces an unapproved draft.
+- **Enrichment** looks for employee counts, office location and public name/title pairs on official pages. Omit contact, role and email for a leadership match. Check source excerpts before outreach. The app does not guess email addresses. Unknown fields score zero.
+- **Lead activity** stores the latest 100 events and notes per lead. Set a reminder in local time, then download the calendar alert for reminders while the tab is closed. A sent message can generate a separate follow-up draft requiring its own approval.
+- **Pipeline & insights** reports leads, research, approvals, sends, replies, wins and conversion. Set stages manually. Conversion counts leads currently marked Won divided by all original leads. Examples and follow-ups are excluded. Manual Gmail confirmations are self-reported.
+- **CRM** supports CSV imports and exports for HubSpot contacts and Salesforce leads. Map any custom columns during import. The optional HubSpot action creates one contact using a contacts-write private app token. The Worker forwards the selected fields and token to HubSpot for that request. It never stores the token or overwrites a duplicate. No background CRM sync runs.
+
+The browser derives account keys with PBKDF2-SHA256 (600,000 iterations) using the normalized username as part of the salt. The passphrase and decryption key stay in the tab. D1 stores a hashed username, hashed access verifier and revisioned AES-GCM ciphertext. The encrypted snapshot limit is 1.6 MB. Use one editing tab at a time to avoid conflicts. Accounts can be deleted from the Account menu. Guest cloud sync codes still work separately.
+
 ## How the hosted app works
 
 Add a lead with its company name and website, or import a [sample CSV](sample.csv). CSV leads initially use the supplied fields. Choose **Research lead** to look up a company. Leave industry blank in the form for automatic classification. Reopen an approved draft before changing it.
 
-The public Worker serves React and handles POST /api/qualify. No OpenAI key is required. The browser keeps a local copy. Encrypted D1 sync is optional. Cloudflare processes the company domain, name, role, city, staff count, hiring flag and industry. The model receives company name, job role and public website excerpts. Only use data you are permitted to process. Reset demo replaces the current records, including the synced copy if sync is enabled.
+The public Worker serves React and handles POST /api/qualify. No OpenAI key is required. Guest mode saves a local copy with optional encrypted D1 sync. Signed-in accounts save to D1. Cloudflare processes the company domain, name, role, city, staff count, hiring flag and industry. The model receives company name, job role and public website excerpts. Only use data you are permitted to process. Reset demo replaces the current records, including the synced copy if sync is enabled.
 
-1. The Worker fetches the public HTTPS homepage and checks its title and description against the supplied brand. It follows only same-domain redirects with optional www. Sites without readable metadata or matching names can fail. A matching name is not proof of legal identity. The agent reads visible headings and paragraphs and checks up to three additional same-origin service, company and career pages. On sites without relevant links it tries standard paths. It skips inaccessible pages. Public pages may be cached for 30 minutes.
-2. A small illustrative Naive Bayes classifier infers industry from the text. When uncertain, the agent uses the model classification, then the entered industry if still unknown. Other score inputs come from the rep. The service does not independently verify headcount, location or hiring.
+1. The Worker fetches the public HTTPS homepage and checks its title and description against the supplied brand. It follows only same-domain redirects with optional www. Sites without readable metadata or matching names can fail. A matching name is not proof of legal identity. The agent reads visible headings and paragraphs and checks up to four additional same-origin service, company, leadership and career pages. On sites without relevant links it tries standard paths. It skips inaccessible pages. Public pages may be cached for 30 minutes.
+2. A small illustrative Naive Bayes classifier infers industry from the text. When uncertain, the agent uses the model classification, then the entered industry if still unknown. The rep can supply staff count, role and location. The app tries to fill missing values from website evidence. Hiring is always supplied by the rep.
 3. Cloudflare Workers AI generates a subject, opening question and supporting quote. The Worker checks the quote against the cited page and draft, tries an alternate model on failure, then uses a labelled fallback if needed. The product description and closing use fixed copy. Review every claim before using a draft.
 4. Requests are limited per Cloudflare location to six per IP and 30 total per minute. These are abuse controls, not a global spending cap. Workers AI usage counts against the account allowance. D1 and AI calls stop working at the free plan limits. No paid enrichment service or email relay is required.
 
@@ -72,11 +83,13 @@ The browser derives separate encryption and access keys from a random 256-bit co
 
 ### Approved Gmail delivery
 
-The Gmail API client is in Google testing mode. Only added test users can connect. An optional email column is accepted in the live CSV import. Enter a single recipient, review or edit the draft and choose **Approve**. Then choose **Review & send with Gmail → Connect Gmail**, select the sending account and review Google's permission prompt. Google may show a test-app notice. Only **Send now** dispatches a message. Cancel closes the dialog without sending. Reopening, editing or researching again requires new approval.
+**Open in Gmail** hands an approved message to Gmail for any sender. Check the selected Google account, recipient and draft there. Use Gmail’s Send or Schedule send menu. The draft and recipient travel in the compose URL and may appear in browser history. Record the send manually after confirming it. The app cannot track changes or delivery in that window. No unattended email jobs run on Cloudflare.
 
-The approval snapshot binds recipient, subject and body. The browser rechecks the current copy and any synced version before delivery. The Worker atomically reserves the random approval ID in D1 before the browser submits the MIME message directly to Gmail. Only the ID and timestamp are recorded in the dispatch table. A failed or uncertain send never retries automatically. Check Gmail Sent before reopening and approving a new attempt. This is a single-user review flow, not a multi-user compliance system.
+**Direct API sending** uses a separate flow. The Gmail API client is in Google testing mode. Only added test users can connect. An optional email column is accepted in the live CSV import. Enter a single recipient, review or edit the draft and choose **Approve**. Then choose **Review & send with Gmail → Connect Gmail**, select the sending account and review Google's permission prompt. Google may show a test-app notice. Only **Send now** dispatches a message. Cancel closes the dialog without sending. Reopening, editing or researching again requires new approval.
 
-Gmail access uses only gmail.send. No access token or refresh token is stored in the workspace or sent to Cloudflare. The in-memory token is discarded on cancellation or after the send attempt. Revoke permission at [Google Account connections](https://myaccount.google.com/connections). Gmail receives the message and recipient when you send. Google API data is used only for user-requested delivery, in accordance with the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including Limited Use requirements.
+For direct sending, the approval snapshot binds recipient, subject and body. The browser rechecks the current copy and any synced version before delivery. The Worker atomically reserves the random approval ID in D1 before the browser submits the MIME message directly to Gmail. Only the ID and timestamp are recorded in the dispatch table. A failed or uncertain send never retries automatically. Check Gmail Sent before reopening and approving a new attempt. This is a single-user review flow, not a multi-user compliance system.
+
+Gmail access uses only gmail.send. No access token or refresh token is stored in the workspace or sent to Cloudflare. The in-memory token is discarded on cancellation or after the send attempt. Revoke permission at [Google Account connections](https://myaccount.google.com/connections). With direct API sending, Gmail receives the message and recipient when you send. Google API data is used only for user-requested delivery, in accordance with the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including Limited Use requirements.
 
 ### Deploy your own Worker
 
@@ -157,3 +170,5 @@ python check_browser.py
 ```
 
 The Python tests cover the Delhivery import, six additional scoring cases, draft content, CSV rejection and atomicity, approval conflicts and simulated research. The Chrome check compares the two score lists and exercises offline edits, persistence, CSV import and form entry. Browser checks save their screenshots locally. CI runs the Python suite, Worker tests and both builds on pushes and pull requests.
+
+To test the signed-in workflow locally, build with `npm run build:worker`, start `node tests/preview.mjs` and run `python tests/check_pipeline.py` in another terminal. The preview uses a temporary in-memory database, simulated official pages and an intercepted Gmail handoff. No CRM record or email is sent.

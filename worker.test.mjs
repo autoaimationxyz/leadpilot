@@ -208,3 +208,159 @@ test("sync encrypts messages and authenticates both payload and revision", async
   revision = 2;
   await assert.rejects(sync(code));
 });
+
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { credentials } from "./sync.mjs";
+import { composeURL } from "./gmail.mjs";
+import { metrics, followup, record, crmRows, hubspot } from "./pipeline.mjs";
+import { signals } from "./research.mjs";
+
+test("account sign-in uses encrypted D1 records, rejects wrong secrets and stale writes, and deletes only its own vault", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    readFileSync("schema.sql", "utf8").split(
+      "CREATE TABLE IF NOT EXISTS accounts",
+    )[0],
+  );
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          const q = db.prepare(sql);
+          return {
+            first: () => q.get(...args),
+            run: () => ({ meta: q.run(...args) }),
+          };
+        },
+      };
+    },
+  };
+  t.mock.method(globalThis, "fetch", (path, opts) =>
+    worker.fetch(new Request("https://app.com" + path, opts), { DB }),
+  );
+  const a = await credentials("demo-account", newCode());
+  const b = await credentials("other-account", newCode());
+  const rows = [
+    { company: "Private customer", draft: "Private draft", evidence: [] },
+  ];
+  await sync(a.code, 0, rows, a.handle);
+  await sync(b.code, 0, [], b.handle);
+  assert.doesNotMatch(
+    JSON.stringify(db.prepare("SELECT * FROM accounts").all()),
+    /Private customer|Private draft/,
+  );
+  await assert.rejects(
+    sync(b.code, undefined, undefined, a.handle),
+    /Incorrect/,
+  );
+  await assert.rejects(sync(b.code, 0, [], a.handle), /unavailable/);
+  await assert.rejects(sync(b.code, 1, null, a.handle), /Another device/);
+  assert.deepEqual(
+    (await sync(a.code, undefined, undefined, a.handle)).rows,
+    rows,
+  );
+  await sync(a.code, 1, [], a.handle);
+  await assert.rejects(sync(a.code, 1, rows, a.handle), /Another device/);
+  await sync(a.code, 2, null, a.handle);
+  await assert.rejects(
+    sync(a.code, undefined, undefined, a.handle),
+    /Incorrect/,
+  );
+  assert.equal(
+    (await sync(b.code, undefined, undefined, b.handle)).revision,
+    1,
+  );
+  db.close();
+});
+test("enriches missing fields with official evidence and retains explicit inputs", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        html +
+          "<p>Headquartered in Mumbai, our logistics team has 120 employees.</p><h3>Jordan Lee</h3><p>Head of Sales</p>",
+        { headers: { "content-type": "text/html" } },
+      ),
+  );
+  const out = await research({
+    ...data,
+    staff: null,
+    city: "Unknown",
+    role: "Unknown",
+    findContact: true,
+    hiring: false,
+  });
+  assert.equal(out.facts.enrichment.person.value, "Jordan Lee");
+  assert.equal(out.facts.enrichment.person.url, "https://www.acme.com/");
+  assert.equal(out.score, 82);
+  assert.equal(out.staff, 120);
+  assert.equal(out.city, "Mumbai");
+  const supplied = await research({ ...data, staff: 750, role: "Analyst" });
+  assert.equal(supplied.role, "Analyst");
+  assert.equal(supplied.staff, 750);
+  assert.equal(supplied.city, "Pune");
+  assert.deepEqual(
+    signals(["Over 300 employees", "Email CEO at hello@example.com"]),
+    {},
+  );
+});
+test("Gmail compose requires the approved snapshot and preserves recipient and subject", () => {
+  const u = new URL(composeURL(approved));
+  assert.equal(u.origin, "https://mail.google.com");
+  assert.equal(u.searchParams.get("to"), approved.email);
+  assert.equal(u.searchParams.get("su"), "Café in Pune");
+  for (const edit of [
+    { approved: false },
+    { email: "new@example.invalid" },
+    { draft: "changed" },
+    { sent: "yesterday" },
+  ])
+    assert.throws(() => composeURL({ ...approved, ...edit }));
+});
+test("follow-ups start unapproved and analytics exclude replays and repeat messages", () => {
+  const lead = record(
+    { ...approved, id: "one", contact: "Sam", stage: "Won", sent: "yesterday" },
+    "Sent",
+  );
+  const copy = followup(lead);
+  assert.equal(copy.approval, null);
+  assert.equal(copy.approved, false);
+  assert.equal(copy.parentId, "one");
+  assert.throws(() => composeURL(copy));
+  assert.throws(() => followup(approved));
+  const rows = [
+    lead,
+    copy,
+    { source: "Replay" },
+    { ...lead, id: "two", stage: "Lost" },
+  ];
+  assert.equal(metrics(rows).Conversion, "50.0%");
+  assert.equal(crmRows(rows, "HubSpot").length, 2);
+  assert.equal(crmRows(rows, "Salesforce")[0].Company, "Acme");
+});
+test("HubSpot sends only listed contact fields to the fixed destination and never follows redirects", async () => {
+  const req = new Request("https://app.com/api/hubspot", {
+    headers: { Authorization: "Bearer fixture-token-only" },
+  });
+  const result = await hubspot(
+    req,
+    {
+      ...data,
+      email: approved.email,
+      firstname: "Sam",
+      lastname: "Example",
+      jobtitle: "Sales",
+      draft: "do not share",
+    },
+    async (url, opts) => {
+      assert.equal(url, "https://api.hubapi.com/crm/v3/objects/contacts");
+      assert.equal(opts.redirect, "error");
+      assert.doesNotMatch(opts.body, /do not share|fixture-token/);
+      return new Response("{}", { status: 201 });
+    },
+  );
+  assert.equal(result.status, 201);
+  assert.equal((await hubspot(req, {})).status, 422);
+});

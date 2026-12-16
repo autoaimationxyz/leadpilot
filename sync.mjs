@@ -26,9 +26,42 @@ async function keys(code) {
     ),
   };
 }
-export async function sync(code, rev, rows) {
+export async function credentials(username, password) {
+  const name = username.trim().toLowerCase();
+  if (
+    !/^[a-z0-9_-]{4,40}$/.test(name) ||
+    password.length < 12 ||
+    password.length > 256
+  )
+    throw Error(
+      "Use 4–40 letters, numbers, underscores or hyphens and a passphrase of at least 12 characters.",
+    );
+  const salt = enc.encode("leadpilot:account:v1:" + name);
+  const handle = hex(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", salt)),
+  );
+  const secret = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const code = hex(
+    new Uint8Array(
+      await crypto.subtle.deriveBits(
+        { name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
+        secret,
+        256,
+      ),
+    ),
+  );
+  return { handle, code, name };
+}
+export async function sync(code, rev, rows, handle) {
   const { auth, key } = await keys(code);
   const headers = { Authorization: "Bearer " + auth };
+  if (handle) headers["X-Account"] = handle;
   const method = rows === undefined ? "GET" : rows === null ? "DELETE" : "PUT";
   let body;
   if (method !== "GET") headers["If-Match"] = String(rev);
@@ -48,7 +81,7 @@ export async function sync(code, rev, rows) {
         "Workspace exceeds the sync limit. The local copy is unchanged.",
       );
   }
-  const r = await fetch("/api/workspace", {
+  const r = await fetch(handle ? "/api/account" : "/api/workspace", {
     method,
     headers,
     body,
@@ -78,6 +111,7 @@ export async function sync(code, rev, rows) {
           [
             r.facts?.url,
             r.quoteUrl,
+            ...Object.values(r.facts?.enrichment || {}).map((s) => s?.url),
             ...(r.facts?.sources || []).map((s) => s.url),
           ].some((url) => url && !/^https:\/\//i.test(url)),
       )

@@ -137,3 +137,15 @@ export async function deliver(lead, accessToken, request = fetch) {
     );
   return true;
 }
+
+export function composeURL(lead) {
+  const { recipient, subject, body } = verified(lead);
+  const params = new URLSearchParams({
+    view: "cm",
+    fs: "1",
+    to: recipient,
+    su: subject,
+    body,
+  });
+  return "https://mail.google.com/mail/?" + params;
+}

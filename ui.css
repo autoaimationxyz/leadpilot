@@ -674,3 +674,116 @@ button.sync {
   line-height: 1.5;
   color: #425879;
 }
+.overview,
+.timeline,
+.handoff,
+.batch {
+  background: white;
+  border: 1px solid #dfe5ef;
+  border-radius: 12px;
+  padding: 14px 18px;
+  margin: 16px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.overview summary,
+.timeline summary {
+  cursor: pointer;
+  color: #21469a;
+  font-weight: 650;
+}
+.overview summary span {
+  font-weight: 400;
+  color: #52647e;
+  margin-left: 15px;
+}
+.overview h3,
+.timeline details,
+.desk p,
+.handoff p,
+.overview p,
+.timeline p {
+  margin: 12px 0 8px;
+}
+.overview p,
+.timeline p,
+.desk p,
+.handoff p {
+  color: #52647e;
+}
+.overview section,
+.timeline section,
+.batch {
+  flex-wrap: wrap;
+}
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+.figures div {
+  background: #f1f5fc;
+  padding: 12px;
+  border-radius: 9px;
+  color: #455d80;
+}
+.figures b {
+  display: block;
+  font-size: 21px;
+  color: #17243a;
+}
+.timeline fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.timeline input,
+.desk input {
+  max-width: 100%;
+  min-width: 0;
+}
+.timeline button,
+.desk button,
+.handoff button,
+.overview button {
+  display: inline-flex;
+  margin: 5px 5px 0 0;
+}
+.desk input[type="checkbox"] {
+  display: inline;
+  width: auto;
+}
+.batch {
+  justify-content: space-between;
+  color: #21469a;
+}
+@media (max-width: 820px) {
+  nav {
+    height: auto;
+    min-height: 68px;
+    flex-wrap: wrap;
+    padding: 10px 0;
+  }
+  nav .brand {
+    margin-right: auto;
+  }
+  nav .grow {
+    display: none;
+  }
+  .overview summary span {
+    display: block;
+    margin: 4px 0 0 15px;
+  }
+  .timeline {
+    padding: 12px;
+  }
+  .timeline input {
+    width: 100%;
+  }
+  .overview,
+  .handoff {
+    padding: 14px;
+  }
+}

@@ -1,3 +1,6 @@
+import { Account } from "./Account";
+import { Overview, Timeline, GmailHandoff } from "./Pipeline";
+import { record } from "./pipeline.mjs";
 import { Sync } from "./Sync";
 import { newCode, sync } from "./sync.mjs";
 import {
@@ -45,6 +48,8 @@ async function qualifyOnline(row, website) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       company,
+      findContact:
+        !row.email && row.contact === "Unknown" && role === "Unknown",
       role,
       city,
       staff,
@@ -56,41 +61,69 @@ async function qualifyOnline(row, website) {
   });
   const out = await response.json();
   if (!response.ok)
-    throw Error(out.detail || "Research unavailable. Try again later.");
-  return {
-    ...row,
-    ...out,
-    approval: null,
-    quote: out.quote || null,
-    quoteUrl: out.quoteUrl || null,
-    website,
-    inputIndustry: row.inputIndustry || industry,
-    draft:
-      "Subject: " + out.subject + "\n\nHi " + row.contact + ",\n\n" + out.body,
-    approved: false,
-  };
+    throw Object.assign(
+      Error(out.detail || "Research unavailable. Try again later."),
+      { status: response.status },
+    );
+  const person = out.facts?.enrichment?.person;
+  const contact =
+    !row.email &&
+    row.contact === "Unknown" &&
+    person &&
+    person.role === out.role
+      ? person.value
+      : row.contact;
+  return record(
+    {
+      ...row,
+      ...out,
+      contact,
+      researchError: null,
+      handedOff: null,
+      approval: null,
+      quote: out.quote || null,
+      quoteUrl: out.quoteUrl || null,
+      website,
+      inputIndustry: row.inputIndustry || industry,
+      draft:
+        "Subject: " +
+        out.subject +
+        "\n\nHi " +
+        (contact === "Unknown" ? "there" : contact.split(" ")[0]) +
+        ",\n\n" +
+        out.body,
+      approved: false,
+    },
+    "Researched website · " + out.score + "/100",
+  );
 }
 const fields = csv.split("\n")[0].split(",");
 const storage = "leadpilot-demo-1";
 const icons = [Inbox, Target, MailCheck];
 function score(row, source) {
   const d = { ...row };
+  if (live) {
+    for (const key of ["contact", "role", "city", "industry"])
+      if (!String(d[key] || "").trim()) d[key] = "Unknown";
+    if (!d.hiring) d.hiring = "false";
+    if (d.website?.length > 150) throw Error("Website is too long.");
+  }
   if (d.email) {
     d.email = d.email.trim();
     if (!validEmail(d.email)) throw Error("Check the recipient email.");
   }
   for (const field of fields) {
-    d[field] = String(row[field] ?? "").trim();
+    d[field] = String(d[field] ?? "").trim();
+    if (live && field === "staff" && !d.staff) continue;
     if (!d[field] || d[field].length > 100) throw Error("Check " + field);
   }
   if (
-    !/^[1-9]\d*$/.test(d.staff) ||
-    +d.staff < 1 ||
-    +d.staff > 10000000 ||
+    (d.staff !== "" &&
+      (!/^[1-9]\d*$/.test(d.staff) || +d.staff < 1 || +d.staff > 10000000)) ||
     !/^(true|false)$/i.test(d.hiring)
   )
     throw Error("Check staff count and hiring (true or false)");
-  d.staff = +d.staff;
+  d.staff = d.staff === "" ? null : +d.staff;
   d.hiring = d.hiring.toLowerCase() === "true";
   const evidence = rules.map(([label, p, field, regex]) => ({
     label,
@@ -99,7 +132,7 @@ function score(row, source) {
   }));
   const draft =
     "Hi " +
-    d.contact +
+    (d.contact === "Unknown" ? "there" : d.contact) +
     ",\n\n" +
     (d.hiring
       ? "I saw " + d.company + " is growing its sales ops team. "
@@ -122,16 +155,34 @@ function parse(raw, source) {
   });
   if (
     errors.length ||
-    meta.fields
-      .filter((k) => !live || k !== "email")
-      .sort()
-      .join() != fields.slice().sort().join() ||
+    (live
+      ? !meta.fields.some((k) =>
+          ["company", "company name"].includes(k.toLowerCase().trim()),
+        ) || !!meta.renamedHeaders
+      : meta.fields.slice().sort().join() != fields.slice().sort().join()) ||
     !data.length ||
     data.length > 500
   )
     throw Error("Use the sample headers and 1–500 valid rows.");
   return data.map((d, i) => {
     try {
+      if (live) {
+        const values = Object.fromEntries(
+          Object.entries(d).map(([k, v]) => [
+            k.trim().toLowerCase(),
+            String(v).trim(),
+          ]),
+        );
+        d = Object.fromEntries(fields.map((k) => [k, values[k] || ""]));
+        d.contact ||= [values["first name"], values["last name"]]
+          .filter(Boolean)
+          .join(" ");
+        d.company ||= values["company name"];
+        d.role ||= values["job title"] || values.title;
+        d.staff ||= values.employees || values["number of employees"];
+        d.email = values.email || "";
+        d.website = values.website || values["website url"] || "";
+      }
       const row = score(d, source);
       // Attach saved evidence only to the exact offline example.
       if (
@@ -222,10 +273,16 @@ function initialRows() {
   }
   return saved;
 }
-function App() {
+function Root() {
+  const [session, enter] = useState(null);
+  return (
+    <App key={session?.handle || "guest"} session={session} enter={enter} />
+  );
+}
+function App({ session, enter }) {
   const [rows, set] = useState<any[]>(() => {
     try {
-      return demo ? initialRows() : [];
+      return session ? session.rows : demo ? initialRows() : [];
     } catch {
       return [replay()];
     }
@@ -278,6 +335,39 @@ function App() {
       verified(lead);
       const token = gmailToken.current;
       if (!token) throw Error("Connect Gmail first.");
+      await checkCurrent(lead);
+      await deliver(lead, token);
+      updateRow(
+        record({ ...lead, sent: new Date().toISOString() }, "Sent via Gmail"),
+      );
+      dispatchDialog.current.close();
+    } catch (e) {
+      mailError(e.message);
+    } finally {
+      disconnectMail();
+      sending.current = false;
+      wait(false);
+    }
+  }
+  async function checkCurrent(lead) {
+    if (session) {
+      const remote = await sync(
+        session.code,
+        undefined,
+        undefined,
+        session.handle,
+      );
+      const copy = remote.rows.find((r) => r.id === lead.id);
+      if (
+        !copy ||
+        remote.revision !== session.revision ||
+        copy.approval?.id !== lead.approval.id ||
+        JSON.stringify(verified(copy)) !== JSON.stringify(verified(lead))
+      )
+        throw Error(
+          "Wait for the account to save or sign in again to load changes.",
+        );
+    } else {
       const saved = JSON.parse(
         localStorage.getItem("leadpilot-sync-v1") || "null",
       );
@@ -302,15 +392,6 @@ function App() {
         JSON.stringify(verified(current)) !== JSON.stringify(verified(lead))
       )
         throw Error("The local copy changed. Reload before sending.");
-      await deliver(lead, token);
-      updateRow({ ...lead, sent: new Date().toISOString() });
-      dispatchDialog.current.close();
-    } catch (e) {
-      mailError(e.message);
-    } finally {
-      disconnectMail();
-      sending.current = false;
-      wait(false);
     }
   }
   const [id, pick] = useState(null),
@@ -348,7 +429,7 @@ function App() {
         .catch((e) => fail(e.message));
   }, []);
   useEffect(() => {
-    if (demo)
+    if (demo && !session)
       try {
         localStorage.setItem(storage, JSON.stringify(rows));
       } catch {
@@ -390,11 +471,71 @@ function App() {
     }
   }
   function insert(items) {
-    set((prev) => [...items, ...prev]);
+    set((prev) => [
+      ...items.map((r) =>
+        live && r.source !== "Replay" && !r.history
+          ? record(r, r.source === "CSV" ? "Imported from CSV" : "Lead added")
+          : r,
+      ),
+      ...prev,
+    ]);
     pick(items[0].id);
     filterBy("All leads");
     search("");
     dialog.current.close();
+  }
+  const [progress, report] = useState(""),
+    [summary, result] = useState("");
+  const stopped = useRef(false);
+  async function batch(items) {
+    stopped.current = false;
+    let done = 0,
+      errors = 0;
+    result("");
+    try {
+      let start = Date.now();
+      for (let i = 0; i < items.length && !stopped.current; i++) {
+        if (i && i % 6 === 0) {
+          report("Waiting for the next free research window…");
+          while (Date.now() - start < 61500 && !stopped.current)
+            await new Promise((resolve) => setTimeout(resolve, 500));
+          start = Date.now();
+        }
+        if (stopped.current) break;
+        const row = items[i];
+        report(
+          "Researching " +
+            (i + 1) +
+            " of " +
+            items.length +
+            " · " +
+            row.company,
+        );
+        try {
+          updateRow(await qualifyOnline(row, row.website));
+          done++;
+        } catch (e) {
+          updateRow(
+            record(
+              { ...row, researchError: e.message },
+              "Research failed · " + e.message,
+            ),
+          );
+          errors++;
+          if (e.status === 429) break;
+        }
+      }
+    } finally {
+      report("");
+      result(
+        done +
+          " researched · " +
+          errors +
+          " failed · " +
+          (items.length - done - errors) +
+          " remaining. Failed leads can be retried in Pipeline.",
+      );
+    }
   }
   function save(approved) {
     run(async () => {
@@ -417,7 +558,18 @@ function App() {
       const next = demo
         ? { ...lead, ...change }
         : await api("/" + lead.id, "PUT", change);
-      set(rows.map((l) => (l === lead ? next : l)));
+      set(
+        rows.map((l) =>
+          l !== lead
+            ? l
+            : live
+              ? record(
+                  { ...next, handedOff: null },
+                  editing ? "Draft edited" : approved ? "Approved" : "Reopened",
+                )
+              : next,
+        ),
+      );
       edit(false);
     });
   }
@@ -440,6 +592,14 @@ function App() {
           </span>
           <div className="grow" />
           {live && (
+            <Account
+              session={session}
+              enter={enter}
+              rows={rows}
+              disabled={busy || editing}
+            />
+          )}
+          {live && !session && (
             <Sync
               rows={rows}
               replace={(items) => {
@@ -452,7 +612,7 @@ function App() {
               disabled={busy || editing}
             />
           )}
-          {demo && (
+          {demo && !session && (
             <button
               disabled={busy}
               className="plain"
@@ -496,6 +656,19 @@ function App() {
                   const raw = await f.text();
                   const items = parse(raw, "CSV");
                   insert(demo ? items : await api("", "POST", raw, true));
+                  const queued = items.filter((r) => r.website);
+                  if (
+                    live &&
+                    queued.length &&
+                    confirm(
+                      "Research " +
+                        queued.length +
+                        " imported websites and generate drafts now? This shares company details and roles with Cloudflare. No email will be sent.",
+                    )
+                  )
+                    await batch(
+                      queued.map((r) => record(r, "Imported from CSV")),
+                    );
                 });
             }}
           />
@@ -553,6 +726,37 @@ function App() {
               </button>
             )}
           </section>
+        )}
+        {live && (
+          <>
+            <Overview
+              rows={rows}
+              disabled={busy || editing}
+              progress={progress}
+              stop={() => (stopped.current = true)}
+              batch={(items) => run(() => batch(items))}
+              pick={(key) => {
+                pick(key);
+                search("");
+                filterBy("All leads");
+                requestAnimationFrame(() =>
+                  document.querySelector("article")?.scrollIntoView(),
+                );
+              }}
+            />
+            {(progress || summary) && (
+              <section className="batch" role="status">
+                {progress || summary}
+                {progress ? (
+                  <button onClick={() => (stopped.current = true)}>
+                    Stop batch
+                  </button>
+                ) : (
+                  <button onClick={() => result("")}>Dismiss</button>
+                )}
+              </section>
+            )}
+          </>
         )}
         <section className="stats">
           {["Total leads", "Good fit", "Approved"].map((name, i) => {
@@ -646,9 +850,15 @@ function App() {
                       .toUpperCase()}
                   </b>
                   <div className="grow">
-                    <strong>{l.company}</strong>
+                    <strong>
+                      {l.company}
+                      {l.parentId ? " · Follow-up" : ""}
+                    </strong>
                     <span>
-                      {l.contact} · {l.city}
+                      {l.researchError
+                        ? "Research failed"
+                        : l.contact + " · " + l.city}
+                      {l.stage && l.stage !== "Open" ? " · " + l.stage : ""}
                     </span>
                   </div>
                   {l.approved && <CheckCircle2 color="teal" />}
@@ -680,7 +890,7 @@ function App() {
                     <Building2 />
                     {lead.industry}
                     <Users />
-                    {lead.staff} staff
+                    {lead.staff ?? "Unknown"} staff
                     <MapPin />
                     {lead.city}
                   </div>
@@ -699,6 +909,7 @@ function App() {
                   {tier(lead.score)}
                 </div>
               </section>
+              {lead.researchError && <p role="alert">{lead.researchError}</p>}
               {(live || isReplay) && (
                 <div className="research">
                   <section>
@@ -715,6 +926,7 @@ function App() {
                           busy ||
                           editing ||
                           lead.approved ||
+                          !!lead.parentId ||
                           lead.source === "Sample"
                         }
                         onClick={() => openForm(lead)}
@@ -737,8 +949,28 @@ function App() {
                         {lead.prediction === "Unknown"
                           ? "Industry unclear. Using supplied industry."
                           : "Inferred industry: " + lead.prediction + ". "}
-                        Other factors come from lead details.
+                        {lead.facts.enrichment
+                          ? "Missing fields earn no points."
+                          : "Other factors come from lead details."}
                       </p>
+                      {Object.entries(lead.facts.enrichment || {}).map(
+                        ([k, v]: any) => (
+                          <p key={k}>
+                            <b>
+                              {k === "person"
+                                ? "Leadership"
+                                : k === "staff"
+                                  ? "Team size"
+                                  : "Location"}{" "}
+                              ·{" "}
+                            </b>
+                            {v.line}{" "}
+                            <a href={v.url} target="_blank" rel="noreferrer">
+                              Check source
+                            </a>
+                          </p>
+                        ),
+                      )}
                       {lead.facts.excerpt && (
                         <details>
                           <summary>Homepage highlights</summary>
@@ -772,7 +1004,7 @@ function App() {
                           </a>
                         </p>
                       )}
-                      {lead.engine === "template" && (
+                      {lead.engine === "template" && !lead.parentId && (
                         <p>
                           AI draft unavailable or unverified. Review the
                           template below.
@@ -804,15 +1036,17 @@ function App() {
                   key={e.field}
                 >
                   {e.points ? <CheckCircle2 /> : <MinusCircle />}
-                  {e.points
-                    ? e.label
-                    : [
-                        "Industry outside target",
-                        "Outside 50–250 staff",
-                        "No hiring signal supplied",
-                        "Role outside target",
-                        "Outside target metros",
-                      ][lead.evidence.indexOf(e)]}
+                  {lead[e.field] === null || lead[e.field] === "Unknown"
+                    ? "Unknown " + e.field
+                    : e.points
+                      ? e.label
+                      : [
+                          "Industry outside target",
+                          "Outside 50–250 staff",
+                          "No hiring signal supplied",
+                          "Role outside target",
+                          "Outside target metros",
+                        ][lead.evidence.indexOf(e)]}
                   <b>+{e.points}</b>
                 </section>
               ))}
@@ -858,13 +1092,17 @@ function App() {
                   <FileText />
                   {isReplay
                     ? "Email replay"
-                    : lead.facts && lead.engine !== "template"
-                      ? "AI email draft"
-                      : "First-touch email"}
+                    : lead.parentId
+                      ? "Follow-up email"
+                      : lead.facts && lead.engine !== "template"
+                        ? "AI email draft"
+                        : "First-touch email"}
                 </h3>
                 <small>
                   {lead.sent
-                    ? "Sent via Gmail"
+                    ? lead.manual
+                      ? "Marked sent"
+                      : "Sent via Gmail"
                     : editing
                       ? "Editing"
                       : lead.approved
@@ -912,7 +1150,8 @@ function App() {
               )}
               {lead.sent ? (
                 <p role="status">
-                  Sent to {lead.email} on {new Date(lead.sent).toLocaleString()}
+                  {lead.manual ? "Marked sent to" : "Sent to"} {lead.email} on{" "}
+                  {new Date(lead.sent).toLocaleString()}
                 </p>
               ) : (
                 <section className="actions">
@@ -966,15 +1205,34 @@ function App() {
                 lead.approval &&
                 !editing &&
                 !lead.sent && (
-                  <button
-                    disabled={busy}
-                    className="primary mail"
-                    onClick={preview}
-                  >
-                    <Send />
-                    Review &amp; send with Gmail
-                  </button>
+                  <>
+                    <GmailHandoff
+                      key={lead.approval.id}
+                      checkCurrent={checkCurrent}
+                      run={run}
+                      lead={lead}
+                      update={updateRow}
+                      disabled={busy}
+                    />
+                    <button
+                      disabled={busy || !!lead.handedOff}
+                      className="primary mail"
+                      onClick={preview}
+                    >
+                      <Send />
+                      Review &amp; send with Gmail · testers
+                    </button>
+                  </>
                 )}
+              {live && !isReplay && (
+                <Timeline
+                  key={lead.id}
+                  lead={lead}
+                  disabled={busy || editing}
+                  update={updateRow}
+                  insert={insert}
+                />
+              )}
             </article>
           )}
         </div>
@@ -1090,10 +1348,10 @@ function App() {
               <p>
                 {target
                   ? "This replaces the current draft and recalculates the score. "
-                  : "Leave blank for manual scoring. "}
-                Research sends company details and role to Cloudflare. Contact
-                names and email addresses stay on this device unless you enable
-                encrypted sync or send via Gmail.
+                  : "Only company is required. Add a website to look for industry, staff, location and a named leader. Leave contact and role blank to discover both. "}
+                Research sends company details and role to Cloudflare. Research
+                does not submit your contact name or email. Review inferred
+                details before outreach.
               </p>
             </>
           )}
@@ -1132,7 +1390,7 @@ function App() {
                     placeholder={
                       live && field === "industry" ? "Infer from website" : ""
                     }
-                    required={!live || field !== "industry"}
+                    required={!live || field === "company"}
                   />
                 )}
               </label>
@@ -1150,4 +1408,4 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(<Root />);

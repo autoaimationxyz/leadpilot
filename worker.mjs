@@ -1,3 +1,4 @@
+import { hubspot } from "./pipeline.mjs";
 import { vault } from "./vault.mjs";
 import { deeper } from "./research.mjs";
 import { generate, model, backup } from "./generate.mjs";
@@ -146,7 +147,8 @@ function limit(key) {
 }
 export async function research(data, ai) {
   if (!data || typeof data !== "object") invalid("Expected a lead.");
-  const { company, role, city, staff, hiring, industry } = data;
+  const { company, hiring, industry } = data;
+  let { role, city, staff } = data;
   if (
     ![company, role, city, industry].every(
       (s) =>
@@ -156,12 +158,16 @@ export async function research(data, ai) {
         !/[\x00-\x1f]/.test(s),
     ) ||
     typeof hiring !== "boolean" ||
-    !Number.isInteger(staff) ||
-    staff < 1 ||
-    staff > 10000000
+    (staff !== null &&
+      (!Number.isInteger(staff) || staff < 1 || staff > 10000000))
   )
     invalid("Check lead details.");
   const facts = await inspect(domain(data.website), company);
+  const enriched = facts.enrichment;
+  if (role === "Unknown" && data.findContact && enriched.person)
+    role = enriched.person.role;
+  if (city === "Unknown" && enriched.city) city = enriched.city.value;
+  if (staff === null && enriched.staff) staff = enriched.staff.value;
   const text = facts.title + " " + facts.description;
   const pages = [
     { url: facts.url, excerpt: text + " " + facts.excerpt },
@@ -198,10 +204,17 @@ export async function research(data, ai) {
     source:
       field === "industry" && prediction !== "Unknown"
         ? "Website inference"
-        : "Lead input",
+        : values[field] !== data[field]
+          ? "Company website"
+          : values[field] === null || values[field] === "Unknown"
+            ? "Unknown"
+            : "Lead input",
   }));
   return {
     facts,
+    role,
+    staff,
+    city,
     prediction,
     industry: values.industry,
     evidence,
@@ -235,11 +248,11 @@ export default {
     if (url.pathname === "/api/health")
       return Response.json({
         status: "ok",
-        version: 3,
+        version: 4,
         storage: env.DB ? "D1" : "local",
         engine: env.AI ? model : "naive-bayes",
       });
-    if (url.pathname === "/api/workspace") {
+    if (["/api/workspace", "/api/account"].includes(url.pathname)) {
       try {
         return await vault(req, env, limited);
       } catch (e) {
@@ -254,7 +267,9 @@ export default {
       }
     }
     if (
-      !["/api/qualify", "/api/dispatch"].includes(url.pathname) ||
+      !["/api/qualify", "/api/dispatch", "/api/hubspot"].includes(
+        url.pathname,
+      ) ||
       req.method !== "POST"
     )
       return new Response("Not found", { status: 404 });
@@ -281,6 +296,7 @@ export default {
         if (e.status) throw e;
         invalid("Invalid JSON.", 400);
       }
+      if (url.pathname === "/api/hubspot") return await hubspot(req, data);
       if (url.pathname === "/api/dispatch") {
         if (!/^[a-f0-9]{64}$/.test(data?.id || "")) invalid("Invalid approval");
         const claimed = await env.DB.prepare(
