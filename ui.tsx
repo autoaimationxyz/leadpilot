@@ -160,14 +160,72 @@ function ApprovedCopy({ lead }) {
     return null;
   }
 }
+const delhiveryInput = {
+  company: "Delhivery",
+  role: "Head of Sales",
+  contact: "Simulated contact",
+  staff: 75251,
+  city: "Gurugram",
+  industry: "Logistics",
+  hiring: false,
+};
+function replay() {
+  const quoteUrl = "https://www.delhivery.com/careers";
+  return {
+    ...score(delhiveryInput, "Replay"),
+    prediction: "Logistics",
+    quote: "international freight solutions",
+    quoteUrl,
+    facts: {
+      url: "https://www.delhivery.com/",
+      checkedAt: "2026-12-16",
+      description:
+        "Delhivery, India's largest integrated logistics provider, express parcel, freight, warehousing, cross-border shipping, courier & supply chain for B2B, D2C & personal use.",
+      sources: [
+        {
+          kind: "About",
+          title: "About Us | Delhivery | Integrated logistics",
+          url: "https://www.delhivery.com/about-us",
+        },
+        {
+          kind: "Careers",
+          title: "Build Your Career with Delhivery",
+          url: quoteUrl,
+          excerpt:
+            "At Delhivery, we're redefining global shipping and logistics through innovation and dedication. We offer a dynamic work environment where your ideas can make a real impact. Join our team to grow professionally, tackle exciting challenges, and contribute to cost-effective international freight solutions. Your future in logistics starts here.",
+        },
+      ],
+    },
+    draft: `When a new international freight enquiry comes in at Delhivery, what helps your team decide who to call first — the shipment size or the destination country?
+
+LeadPilot checks each prospect’s website against your sales criteria and shows reps what looks promising and what they still need to ask.
+
+Would you like to see a sample review for a prospective shipper?`,
+  };
+}
+function initialRows() {
+  const saved = JSON.parse(localStorage.getItem(storage) || "null");
+  if (!live) return saved || parse(csv, "Sample");
+  if (!saved) return [replay()];
+  // Upgrade only untouched starter queues. Preserve edits and synced workspaces.
+  if (!localStorage.getItem("leadpilot-sync-v1") && saved.length === 6) {
+    const samples = parse(csv, "Sample");
+    if (
+      saved.every(
+        (row, i) =>
+          JSON.stringify(row) === JSON.stringify({ ...samples[i], id: row.id }),
+      )
+    )
+      return [replay()];
+  }
+  return saved;
+}
 function App() {
   const [rows, set] = useState<any[]>(() => {
     try {
-      return demo
-        ? JSON.parse(localStorage.getItem(storage)) || parse(csv, "Sample")
-        : [];
+      return demo ? initialRows() : [];
     } catch {
-      return parse(csv, "Sample");
+      return live ? [replay()] : parse(csv, "Sample");
     }
   });
   const [mailReady, readyMail] = useState(false),
@@ -273,18 +331,10 @@ function App() {
     if (!leave()) return;
     run(async () => {
       const row = score(
-        {
-          company: "Flexport",
-          role: "Head of Sales",
-          contact: "Sam",
-          staff: 1000,
-          city: "San Francisco",
-          industry: "Unknown",
-          hiring: false,
-        },
+        { ...delhiveryInput, industry: "Unknown", contact: "Sam" },
         "Example",
       );
-      insert([await qualifyOnline(row, "www.flexport.com")]);
+      insert([await qualifyOnline(row, "www.delhivery.com")]);
     });
   }
   const dialog = useRef<HTMLDialogElement>(null),
@@ -318,6 +368,7 @@ function App() {
     )
     .sort((a, b) => b.score - a.score);
   const lead = visible.find((l) => l.id === id) || visible[0];
+  const isReplay = lead?.source === "Replay";
   function leave() {
     if (sending.current) return false;
     if (editing && draft !== lead?.draft && !confirm("Discard draft changes?"))
@@ -354,7 +405,7 @@ function App() {
       if (live)
         Object.assign(change, {
           approval:
-            approved && lead.email
+            approved && !isReplay && lead.email
               ? {
                   id: newCode(),
                   snapshot: JSON.stringify(message({ ...lead, ...change })),
@@ -406,11 +457,13 @@ function App() {
               onClick={() => {
                 if (
                   confirm(
-                    "Replace all leads, including any synced cloud copy, with the six sample leads?",
+                    live
+                      ? "Replace all leads, including any synced cloud copy, with the Delhivery replay?"
+                      : "Replace all leads with the six sample leads?",
                   )
                 ) {
                   edit(false);
-                  set(parse(csv, "Sample"));
+                  set(live ? [replay()] : parse(csv, "Sample"));
                   pick(null);
                   filterBy("All leads");
                   search("");
@@ -468,15 +521,33 @@ function App() {
             <div className="grow">
               <h3>
                 <Globe />
-                Live company research
+                Delhivery · 16 Dec 2026
               </h3>
               <p>
-                Add a company website to score a lead and draft an email. Or try
-                Flexport with a sample contact.
+                Review the sources, the 43/100 score and the edited email. The
+                original test reached a private inbox. No message went to
+                Delhivery.
               </p>
             </div>
+            {!isReplay && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  if (!leave()) return;
+                  const existing = rows.find((r) => r.source === "Replay");
+                  if (!existing) insert([replay()]);
+                  else {
+                    pick(existing.id);
+                    search("");
+                    filterBy("All leads");
+                  }
+                }}
+              >
+                View replay
+              </button>
+            )}
             <button disabled={busy} onClick={example}>
-              {busy ? "Working…" : "Research Flexport"}
+              {busy ? "Working…" : "Run fresh research"}
             </button>
           </section>
         )}
@@ -633,17 +704,21 @@ function App() {
                       {lead.facts ? "Company research" : "Website research"}
                     </h3>
                     <div className="grow" />
-                    <button
-                      disabled={
-                        busy ||
-                        editing ||
-                        lead.approved ||
-                        lead.source === "Sample"
-                      }
-                      onClick={() => openForm(lead)}
-                    >
-                      {lead.facts ? "Research again" : "Research lead"}
-                    </button>
+                    {isReplay ? (
+                      <small>Saved research</small>
+                    ) : (
+                      <button
+                        disabled={
+                          busy ||
+                          editing ||
+                          lead.approved ||
+                          lead.source === "Sample"
+                        }
+                        onClick={() => openForm(lead)}
+                      >
+                        {lead.facts ? "Research again" : "Research lead"}
+                      </button>
+                    )}
                   </section>
                   {lead.facts ? (
                     <>
@@ -651,7 +726,10 @@ function App() {
                       <a href={lead.facts.url} target="_blank" rel="noreferrer">
                         {new URL(lead.facts.url).hostname}
                       </a>{" "}
-                      · {new Date(lead.facts.checkedAt).toLocaleDateString()}
+                      ·{" "}
+                      {isReplay
+                        ? "16 Dec 2026"
+                        : new Date(lead.facts.checkedAt).toLocaleDateString()}
                       <p>
                         {lead.prediction === "Unknown"
                           ? "Industry unclear. Using supplied industry."
@@ -665,12 +743,15 @@ function App() {
                         </details>
                       )}
                       {lead.facts.sources?.map((src) => (
-                        <details key={src.url}>
+                        <details
+                          key={src.url}
+                          open={isReplay && src.url === lead.quoteUrl}
+                        >
                           <summary>
                             {src.kind} ·{" "}
                             {src.title || new URL(src.url).pathname}
                           </summary>
-                          <p>{src.excerpt}</p>
+                          {src.excerpt && <p>{src.excerpt}</p>}
                           <a href={src.url} target="_blank" rel="noreferrer">
                             Read original page
                           </a>
@@ -772,9 +853,11 @@ function App() {
               <section className="line draft">
                 <h3>
                   <FileText />
-                  {lead.facts && lead.engine !== "template"
-                    ? "AI email draft"
-                    : "First-touch email"}
+                  {isReplay
+                    ? "Email replay"
+                    : lead.facts && lead.engine !== "template"
+                      ? "AI email draft"
+                      : "First-touch email"}
                 </h3>
                 <small>
                   {lead.sent
@@ -786,7 +869,14 @@ function App() {
                         : "Needs review"}
                 </small>
               </section>
-              {live && (
+              {isReplay && (
+                <p className="replay-note">
+                  The original email was edited, approved and sent via Gmail.
+                  Personal details are omitted. You can edit and approve this
+                  copy without sending it.
+                </p>
+              )}
+              {live && !isReplay && (
                 <label className="recipient">
                   Recipient email
                   <input
@@ -824,9 +914,11 @@ function App() {
               ) : (
                 <section className="actions">
                   <span>
-                    {live && lead.approved && !lead.approval
-                      ? "Reopen and enter a recipient before approving for Gmail."
-                      : "Nothing is sent automatically."}
+                    {isReplay
+                      ? "Sending is disabled for this replay."
+                      : live && lead.approved && !lead.approval
+                        ? "Reopen and enter a recipient before approving for Gmail."
+                        : "Nothing is sent automatically."}
                   </span>
                   <div className="grow" />
                   <button
@@ -866,6 +958,7 @@ function App() {
                 </section>
               )}
               {live &&
+                !isReplay &&
                 lead.approved &&
                 lead.approval &&
                 !editing &&

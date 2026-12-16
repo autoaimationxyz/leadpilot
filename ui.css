@@ -669,3 +669,8 @@ button.sync {
     justify-content: flex-end;
   }
 }
+.replay-note {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #425879;
+}

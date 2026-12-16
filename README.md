@@ -4,11 +4,9 @@
 
 LeadPilot helps a sales rep decide which inbound leads to call first and what to ask. It reads public company pages, shows how five rules add up to a fit score, and drafts an email. The rep can edit the message, approve it for one recipient and send it through Gmail.
 
-**Try it without sending mail.** Open the [live app](https://leadpilot.auto-aimation-xyz.workers.dev/), choose **Research Flexport**, and open a source under **Company research**. Check the score and edit the draft. Only authorised Google test accounts can send.
+**Try the Delhivery replay.** Open the [live app](https://leadpilot.auto-aimation-xyz.workers.dev/) and select **View replay** if you already have a saved workspace. Read the Careers excerpt, check the 43/100 score, then edit and approve a copy of the email. The replay has no recipient and cannot send mail.
 
-![LeadPilot showing two fictional leads and the five scoring rules for Northwind Logistics](docs/images/dashboard.jpg)
-
-The dashboard above shows sample records. Northwind Logistics is fictional. The following test used a real company and a simulated contact.
+**Run fresh research** creates a separate Delhivery lead with a simulated contact. Website content and AI drafts can change. Only authorised Google test accounts can send.
 
 ## One lead from research to inbox
 
