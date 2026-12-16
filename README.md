@@ -8,6 +8,8 @@ LeadPilot helps a sales rep decide which inbound leads to call first and what to
 
 **Run fresh research** creates a separate Delhivery lead with a simulated contact. Website content and AI drafts can change. Only authorised Google test accounts can send.
 
+![LeadPilot dashboard showing Delhivery at 43 out of 100 with a simulated Head of Sales contact](docs/images/dashboard.jpg)
+
 ## One lead from research to inbox
 
 On 16 December 2026, I ran Delhivery through the deployed app. I used a simulated Head of Sales role and sent one approved test email to my own inbox. No message went to Delhivery.
@@ -30,15 +32,15 @@ The Worker checked the company name against the homepage and read the About and 
 
 **43 points means possible fit.** The score measures how closely the inputs match the configured customer profile. It does not estimate the chance of a sale.
 
-![The five score contributions and the Sent via Gmail status in the dashboard](docs/images/score.jpg)
+![Delhivery earns 30 points for logistics and 13 for the simulated role. The other three rules add zero.](docs/images/score.jpg)
 
 ### 3. Edit, approve and send
 
 I edited the opening question to ask how the team weighs shipment size against destination. I approved the exact recipient and draft, connected Gmail, reviewed the message again, then selected **Send now**.
 
-![Body of the approved email asking which international freight enquiries to prioritise](docs/images/email.jpg)
+![Approved Delhivery replay asking whether shipment size or destination determines who to call first](docs/images/email.jpg)
 
-The screenshot shows the sent body without the address, greeting or signature.
+The screenshot shows the approved copy in the public replay. It has no recipient, and sending is disabled.
 
 ### What I verified
 
