@@ -365,11 +365,12 @@ export function GmailHandoff({ lead, update, disabled, checkCurrent, run }) {
   return (
     <div className="handoff">
       <p>
-        Any Gmail account can open an editable draft. In Gmail, choose Send or
-        Schedule send. The address and draft appear in the Gmail link and may be
-        saved in browser history. Confirm delivery yourself.
+        Review the draft in Gmail, then choose Send or Schedule send. LeadPilot
+        needs no access to your Gmail account. The link includes the recipient
+        and draft, which may appear in browser history.
       </p>
       <button
+        className={lead.handedOff ? undefined : "primary"}
         disabled={disabled}
         onClick={() => {
           fail("");

@@ -22,12 +22,13 @@ flowchart TD
   E --> G[Rep reviews evidence and score]
   F --> G
   G --> H[Approve exact email]
-  H --> I[Gmail now or scheduled]
+  H --> I[Open in Gmail to send or schedule]
+  H --> L[Optional direct or paired sender]
   G --> J[Confirm HubSpot or Salesforce write]
   A <-->|Encrypted workspace| K[(D1)]
 ```
 
-The agent can read retrieved text. It has no Gmail or CRM tools. Direct and scheduled sending require a signed-in workspace. Guests can open an approved draft in Gmail. Google’s sensitive-scope review remains pending, so direct sending can show a warning.
+The agent can read retrieved text. It has no Gmail or CRM tools. **Open in Gmail** is the default for guests and signed-in users. Review the approved draft and send or schedule it in Gmail without granting LeadPilot access. Signed-in users can also use a paired sender or opt into direct sending. The direct Gmail permission is unverified, so Google may show a warning and limits authorisations to 100 users.
 
 I previously verified [immediate and scheduled Gmail delivery](docs/guide.md#what-i-verified) in a test inbox and checked [HubSpot and Salesforce records](docs/guide.md#hubspot-and-salesforce-integrations) with synthetic data. [View the CRM replay](https://leadpilot.auto-aimation-xyz.workers.dev/#crm).
 

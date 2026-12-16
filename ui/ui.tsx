@@ -942,6 +942,14 @@ function App({ session, enter }) {
                 !lead.sent &&
                 !locked && (
                   <>
+                    <GmailHandoff
+                      key={lead.approval.id}
+                      checkCurrent={checkCurrent}
+                      run={run}
+                      lead={lead}
+                      update={updateRow}
+                      disabled={busy}
+                    />
                     {session && !lead.handedOff && (
                       <Schedule
                         key={"schedule" + lead.approval.id}
@@ -952,29 +960,21 @@ function App({ session, enter }) {
                         disabled={busy}
                       />
                     )}
-                    {!session && (
-                      <p className="replay-note">
-                        Sign in for direct or scheduled sending. Guests can open
-                        an approved draft in Gmail.
-                      </p>
-                    )}
-                    <GmailHandoff
-                      key={lead.approval.id}
-                      checkCurrent={checkCurrent}
-                      run={run}
-                      lead={lead}
-                      update={updateRow}
-                      disabled={busy}
-                    />
-                    {session && (
-                      <button
-                        disabled={busy || !!lead.handedOff}
-                        className="primary mail"
-                        onClick={preview}
+                    {session && !lead.handedOff && (
+                      <details
+                        className="handoff"
+                        key={"direct-" + lead.approval.id}
                       >
-                        <Send />
-                        Review &amp; send with Gmail
-                      </button>
+                        <summary>Optional direct sending</summary>
+                        <p>
+                          Send from LeadPilot with Gmail’s send-only permission.
+                          Google may show an unverified app warning or limit
+                          access.
+                        </p>
+                        <button disabled={busy} onClick={preview}>
+                          <Send /> Review direct send
+                        </button>
+                      </details>
                     )}
                   </>
                 )}
@@ -1026,7 +1026,7 @@ function App({ session, enter }) {
           <p>
             {gmailConnected
               ? "Gmail connected. Send this exact message from the account you just chose?"
-              : "Choose your Google account and grant send-only access. Nothing sends until you select Send now. Google verification is pending. Google may show an unverified app notice or limit access. You can also use Open in Gmail."}
+              : "Direct sending uses an unverified Google permission. To avoid granting access, cancel and choose Open in Gmail. Nothing sends until you select Send now."}
           </p>
           {deliveryError && <p role="alert">{deliveryError}</p>}
           <section>

@@ -8,7 +8,7 @@ LeadPilot helps a sales rep decide which inbound leads to call first and what to
 
 **Try the Delhivery replay.** Open the [live app](https://leadpilot.auto-aimation-xyz.workers.dev/) and select **View replay** if you already have a saved workspace. Read the Careers excerpt, check the 43/100 score, then edit and approve a copy of the email. The replay has no recipient and cannot send mail.
 
-**Run fresh research** creates a separate Delhivery lead with a simulated contact. Website content and AI drafts can change. Anyone can open an approved draft in Gmail. The external Gmail OAuth client is in production. Google verification is pending, so warnings and a user cap apply.
+**Run fresh research** creates a separate Delhivery lead with a simulated contact. Website content and AI drafts can change. Choose **Open in Gmail** to send or schedule a real approved draft without granting LeadPilot access to Gmail.
 
 ![LeadPilot dashboard showing Delhivery at 43 out of 100 with a simulated Head of Sales contact](images/dashboard.jpg)
 
@@ -115,9 +115,9 @@ The browser derives separate encryption and access keys from a random 256-bit co
 
 ### Approved Gmail delivery
 
-**Open in Gmail** hands an approved message to Gmail for any sender. Check the selected Google account, recipient and draft there. Use Gmail’s Send or Schedule send menu. The draft and recipient travel in the compose URL and may appear in browser history. Record the send manually after confirming it. The app cannot track changes or delivery in that window. Gmail manages its own scheduled messages separately from LeadPilot’s personal sender.
+**Open in Gmail** is the default for guests and signed-in users. Add a recipient before approval, then choose **Open in Gmail**. Check the selected Google account, recipient and draft there. Use Gmail’s Send or Schedule send menu. The draft and recipient travel in the compose URL and may appear in browser history. Record the send manually after confirming it. The app cannot track changes or delivery in that window. Gmail manages its own scheduled messages separately from LeadPilot’s personal sender.
 
-**Direct API sending** requires a signed-in LeadPilot workspace. Sign in before adding the lead or copy the guest queue at registration. The Google Cloud project is in production with the send-only scope. Until Google approves the sensitive scope, unverified-app warnings and the project’s 100-user cap apply. An optional email column is accepted in the live CSV import. Enter a single recipient, review or edit the draft and choose **Approve**. Then choose **Review & send with Gmail → Connect Gmail**, select the sending account and review Google's permission prompt. Only **Send now** dispatches a message. Cancel closes the dialog without sending. Reopening, editing or researching again requires new approval.
+**Direct API sending** requires a signed-in LeadPilot workspace. Sign in before adding the lead or copy the guest queue at registration. The Google Cloud project is in production with the send-only scope. The send-only permission is unverified. Google may show a warning and applies a [100-user cap](https://support.google.com/cloud/answer/13464323?hl=en) to this flow. An optional email column is accepted in the live CSV import. Enter a single recipient, review or edit the draft and choose **Approve**. Then choose **Optional direct sending → Review direct send → Connect Gmail**, select the sending account and review Google's permission prompt. Only **Send now** dispatches a message. Cancel closes the dialog without sending. Reopening, editing or researching again requires new approval.
 
 For direct sending, the approval snapshot binds recipient, subject and body. The browser rechecks the current copy and any synced version before delivery. The Worker verifies the workspace credential and revision, then atomically reserves the random approval ID in D1 before the browser submits the MIME message directly to Gmail. Only the ID and timestamp are recorded in the dispatch table. A failed or uncertain send never retries automatically. Check Gmail Sent before reopening and approving a new attempt. This is a single-user review flow, not a multi-user compliance system.
 
@@ -216,3 +216,5 @@ The Python tests cover the Delhivery import, six additional scoring cases, draft
 To test the signed-in workflow locally, build with `npm run build:worker`, start `node tests/preview.mjs` and run `python tests/check_pipeline.py` in another terminal. The preview uses a temporary in-memory database, simulated official pages and an intercepted Gmail handoff. No CRM record or email is sent.
 
 Run `python tests/check_schedule.py` against the test preview to check pairing, scheduling and cancellation with a simulated sender.
+
+Run `python tests/check_guest.py` against the preview to check mobile and desktop Gmail compose without contacting Google or sending mail.

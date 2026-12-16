@@ -77,6 +77,13 @@ with sync_playwright() as pw:
     page.locator(".recipient input").fill("qa@example.invalid")
     click("Approve")
     expect(btn("Open in Gmail")).to_be_visible()
+    assert "primary" in btn("Open in Gmail").get_attribute("class").split()
+    expect(btn("Review direct send")).to_be_hidden()
+    direct = page.get_by_text("Optional direct sending", exact=True)
+    direct.click()
+    expect(btn("Review direct send")).to_be_visible()
+    direct.click()
+    assert not page.locator('script[src*="accounts.google.com"]').count()
     expect(btn("Account · Saved")).to_be_visible(timeout=15000)
     page.evaluate(
         "window.open=()=>({location:{replace:url=>window.testURL=url},close:()=>{}})"
@@ -84,6 +91,8 @@ with sync_playwright() as pw:
     click("Open in Gmail")
     page.wait_for_function("!!window.testURL")
     assert "qa%40example.invalid" in page.evaluate("window.testURL")
+    expect(page.get_by_text("Optional direct sending", exact=True)).to_have_count(0)
+    assert not page.locator('script[src*="accounts.google.com"]').count()
     click("Mark as sent")
     click("Draft follow-up")
     assert not btn("Open in Gmail").count()
